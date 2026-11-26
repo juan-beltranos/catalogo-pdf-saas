@@ -6,11 +6,12 @@ import { Product } from "../types";
 type Props = {
   product: Product;
   className?: string;
+  softBackdrop?: boolean;
 };
 
 type LoadState = "loading" | "ready" | "empty" | "missing" | "error";
 
-export const ProductThumb: React.FC<Props> = ({ product, className }) => {
+export const ProductThumb: React.FC<Props> = ({ product, className, softBackdrop = false }) => {
   const [src, setSrc] = useState("");
   const [state, setState] = useState<LoadState>("loading");
 
@@ -60,7 +61,12 @@ export const ProductThumb: React.FC<Props> = ({ product, className }) => {
   };
 
   return (
-    <div className="w-full h-full relative flex items-center justify-center">
+    <div className={`w-full h-full relative flex items-center justify-center ${softBackdrop ? "isolate overflow-hidden" : ""}`}>
+      {softBackdrop && state === "ready" && src && <div
+        aria-hidden="true"
+        className="pointer-events-none absolute -inset-6 -z-10 bg-cover bg-center opacity-40 blur-xl"
+        style={{ backgroundImage: `url(${JSON.stringify(src)})` }}
+      />}
       {state === "ready" && src ? (
         <img
           src={src}
