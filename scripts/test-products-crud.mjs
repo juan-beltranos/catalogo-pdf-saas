@@ -22,7 +22,7 @@ const userClient = () => createClient(url, anonKey, clientOptions);
 try {
   for (const label of ["owner", "stranger"]) {
     const email = `crud-${label}-${suffix}@example.invalid`;
-    const { data, error } = await admin.auth.admin.createUser({ email, password, email_confirm: true });
+    const { data, error } = await admin.auth.admin.createUser({ email, password, email_confirm: true, app_metadata: { plan: label === "owner" ? "premium" : "basic" } });
     if (error || !data.user) throw error || new Error("No se pudo crear usuario temporal");
     createdUsers.push({ id: data.user.id, email });
   }
@@ -49,9 +49,14 @@ try {
   if (updateResult.error) throw updateResult.error;
   assert(updateResult.data.name === "Producto actualizado" && Number(updateResult.data.price) === 150, "UPDATE no persistió los cambios");
 
-  const strangerRead = await stranger.from("products").select("id").eq("id", productId);
-  if (strangerRead.error) throw strangerRead.error;
-  assert(strangerRead.data.length === 0, "RLS permitió leer un producto ajeno");
+  const hiddenResult = await owner.from("products").update({ hidden: true }).eq("business_id", businessId).eq("id", productId).select("hidden,name,price").single();
+  if (hiddenResult.error) throw hiddenResult.error;
+  assert(hiddenResult.data.hidden === true, "No se pudo ocultar el producto");
+  assert(hiddenResult.data.name === "Producto actualizado" && Number(hiddenResult.data.price) === 150, "Ocultar cambió otros campos");
+  const visibleResult = await owner.from("products").update({ hidden: false }).eq("business_id", businessId).eq("id", productId).select("hidden").single();
+  if (visibleResult.error) throw visibleResult.error;
+  assert(visibleResult.data.hidden === false, "No se pudo volver a mostrar el producto");
+
   const strangerUpdate = await stranger.from("products").update({ name: "Intrusión" }).eq("id", productId).select("id");
   if (strangerUpdate.error) throw strangerUpdate.error;
   assert(strangerUpdate.data.length === 0, "RLS permitió actualizar un producto ajeno");
@@ -62,6 +67,15 @@ try {
   const verifyOwner = await owner.from("products").select("name").eq("id", productId).single();
   if (verifyOwner.error) throw verifyOwner.error;
   assert(verifyOwner.data.name === "Producto actualizado", "El producto cambió después del intento ajeno");
+
+  // Active digital catalogs are public. Unlink the temporary product before
+  // checking private reads, after verifying owner-only writes above.
+  const unlinkResult = await owner.from("catalog_products").delete().eq("product_id", productId).select("product_id");
+  if (unlinkResult.error) throw unlinkResult.error;
+  assert(unlinkResult.data.length > 0, "No se desvinculó el producto temporal");
+  const strangerRead = await stranger.from("products").select("id").eq("id", productId);
+  if (strangerRead.error) throw strangerRead.error;
+  assert(strangerRead.data.length === 0, "RLS permitió leer un producto privado ajeno");
 
   const deleteResult = await owner.from("products").delete().eq("id", productId).select("id").single();
   if (deleteResult.error) throw deleteResult.error;

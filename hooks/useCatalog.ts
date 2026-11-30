@@ -10,6 +10,7 @@ import { Entitlements, FeatureOverride, getEffectiveEntitlements } from "../lib/
 import { DEFAULT_WA_COUNTRY, isWaCountryCode } from "@/helper/social";
 
 import { categoryFields, categoryCount, getProductCategories } from "../helper/productCategories";
+import { changedProductFields, retryCatalogWrite, syncErrorMessage } from "../helper/catalogSync";
 
 const DEFAULT_STORE: StoreInfo = { name: "", whatsapp: "", color: "#3b82f6", templateId: "minimalist", whatsappCountryCode: DEFAULT_WA_COUNTRY, headerMode: "color", pdfProductsPerPage: 4, showPrices: true };
 const isUuid = (value: string) => /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value);
@@ -336,22 +337,30 @@ export const useCatalog = (user: User) => {
     if (next.image && plan.images !== null && products.filter((p) => p.id !== id && !!p.image).length >= plan.images) { setError(`El plan ${plan.name} admite hasta ${plan.images} productos con imagen.`); return false; }
     setProducts((previous) => previous.map((p) => p.id === id ? next : p));
     const activeCatalog = catalogs.find((catalog) => catalog.id === activeCatalogId);
-    const saveResult = activeCatalog && !activeCatalog.isPrimary
-      ? await supabase.from("catalog_products").update({ price_override: next.price, description_override: next.description, hidden_override: !!next.hidden, sort_order: next.order ?? 0 })
+    const changes = changedProductFields(productToRow(current, businessId), productToRow(next, businessId));
+    const catalogChanges = changedProductFields(
+      { price_override: current.price, description_override: current.description, hidden_override: !!current.hidden, sort_order: current.order ?? 0 },
+      { price_override: next.price, description_override: next.description, hidden_override: !!next.hidden, sort_order: next.order ?? 0 },
+    );
+    const isSecondary = activeCatalog && !activeCatalog.isPrimary;
+    const fields = isSecondary ? catalogChanges : changes;
+    const saveResult = Object.keys(fields).length ? await retryCatalogWrite(() => isSecondary
+      ? supabase.from("catalog_products").update(fields)
           .eq("catalog_id", activeCatalog.id).eq("product_id", id).select("product_id").single()
-      : await supabase.from("products").update(productToRow(next, businessId)).eq("id", id).select("id").single();
+      : supabase.from("products").update(fields).eq("business_id", businessId).eq("id", id).select("id").single())
+      : { error: null };
     const saveError = saveResult.error;
-    if (saveError) { setProducts((previous) => previous.map((p) => p.id === id ? current : p)); setError(saveError.message); return false; }
+    if (saveError) { setProducts((previous) => previous.map((p) => p.id === id ? current : p)); setError(syncErrorMessage(saveError)); return false; }
     if (activeCatalog && !activeCatalog.isPrimary && (updates.categories !== undefined || updates.category !== undefined)) {
       const fields = categoryFields(getProductCategories(next));
-      const { error: categoryError } = await supabase.from("products").update(fields).eq("id", id).select("id").single();
-      if (categoryError) { setProducts((previous) => previous.map((p) => p.id === id ? current : p)); setError(categoryError.message); return false; }
+      const { error: categoryError } = await retryCatalogWrite(() => supabase.from("products").update(fields).eq("business_id", businessId).eq("id", id).select("id").single());
+      if (categoryError) { setProducts((previous) => previous.map((p) => p.id === id ? current : p)); setError(syncErrorMessage(categoryError)); return false; }
       setLibraryProducts((previous) => previous.map((product) => product.id === id ? { ...product, ...fields } : product));
     }
     if (!activeCatalog || activeCatalog.isPrimary) setLibraryProducts((previous) => previous.map((product) => product.id === id ? next : product));
     setError(null);
     return true;
-  }, [activeCatalogId, businessId, catalogs, isActiveCatalogReadOnly, plan, products]);
+  }, [activeCatalogId, businessId, catalogs, isActiveCatalogReadOnly, plan, products, libraryProducts]);
 
   const removeProduct = useCallback(async (id: string): Promise<boolean> => {
     if (!supabase) return false;
