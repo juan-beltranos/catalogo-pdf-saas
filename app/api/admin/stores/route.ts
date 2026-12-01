@@ -14,7 +14,7 @@ export async function GET(request: Request) {
     const plan = params.get("plan");
     const country = params.get("country");
     if (country && !isWaCountryCode(country)) throw new AdminError("Selecciona un país válido.", 400);
-    let query = db.from("businesses").select("id,owner_id,name,whatsapp,whatsapp_country_code,logo_url,facebook,instagram,additional_info,lifetime_plan,created_at,products(count),catalogs(id,name,is_primary,status),subscriptions(status,current_period_end,grace_period_ends_at)", { count: "exact" });
+    let query = db.from("businesses").select("id,owner_id,name,whatsapp,whatsapp_country_code,logo_url,facebook,instagram,additional_info,lifetime_plan,created_at,products(count),catalogs(id,name,is_primary,status,public_slug),subscriptions(status,current_period_end,grace_period_ends_at)", { count: "exact" });
     if (search) query = query.or(`name.ilike.%${search}%,whatsapp.ilike.%${search}%`);
     if (isPlanId(plan)) query = query.eq("lifetime_plan", plan);
     if (country) query = query.eq("whatsapp_country_code", country);

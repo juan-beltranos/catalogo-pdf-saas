@@ -6,10 +6,11 @@ import { supabase } from "../lib/supabase";
 import { PLANS, getPlan, type PlanId } from "../lib/plans";
 import { facebookUrl, instagramUrl, normalizeWaNumber, getCurrencyForWaCountry, WA_COUNTRIES, type WaCountryCode } from "../helper/social";
 import type { Product, StoreInfo } from "../types";
+import { publicCatalogPath } from "../helper/publicCatalog";
 import { CatalogPreview } from "./CatalogPreview";
 import { ExportButton } from "./ExportButton";
 
-type StoreCatalog = { id: string; name: string; is_primary: boolean; status: string };
+type StoreCatalog = { public_slug?: string; id: string; name: string; is_primary: boolean; status: string };
 type AdminStore = { id: string; name: string; email: string; owner_id: string; whatsapp: string; whatsapp_country_code: WaCountryCode; logo_url: string | null; facebook: string; instagram: string; additional_info: string; lifetime_plan: PlanId; created_at: string; productCount: number; subscriptionActive: boolean; catalogs: StoreCatalog[] };
 type StoreList = { stores: AdminStore[]; total: number; stats: { total: number; basic: number; pro: number; premium: number } };
 type PdfData = { storeInfo: StoreInfo; products: Product[]; catalogName: string };
@@ -109,7 +110,7 @@ export function AdminStores() {
             <label htmlFor={`plan-${store.id}`} className="mb-2 block text-xs font-semibold text-slate-500">Versión comprada</label>
             <div className="flex gap-2"><select id={`plan-${store.id}`} value={draft} disabled={!!saving} onChange={(event) => setSelectedPlans((current) => ({ ...current, [store.id]: event.target.value as PlanId }))} className={`${control} min-w-0 flex-1`}>{Object.values(PLANS).map((plan) => <option key={plan.id} value={plan.id}>{plan.name}</option>)}</select><button type="button" onClick={() => void savePlan(store)} disabled={!!saving || draft === store.lifetime_plan} className="inline-flex items-center gap-2 rounded-xl bg-blue-600 px-4 text-sm font-semibold text-white hover:bg-blue-700 disabled:cursor-not-allowed disabled:bg-slate-100 disabled:text-slate-400">{saving === store.id ? <Loader2 className="h-4 w-4 animate-spin" /> : <Check className="h-4 w-4" />}Guardar</button></div>
             {draft !== store.lifetime_plan && <p className="mt-2 text-xs leading-5 text-amber-700">Se aplicarán los límites de {getPlan(draft).name}. Los productos se conservan.{store.subscriptionActive && " La suscripción seguirá activa."}</p>}
-            <div className="mt-4 grid grid-cols-2 gap-2">{catalog ? <a href={`/catalogo/${catalog.id}`} target="_blank" rel="noopener noreferrer" className={action}>Ver tienda<ArrowUpRight className="h-4 w-4" /></a> : <button disabled className={action}>Sin enlace activo</button>}{whatsapp ? <a href={`https://wa.me/${whatsapp}`} target="_blank" rel="noopener noreferrer" className={`${action} !border-emerald-100 !text-emerald-700 hover:!bg-emerald-50`}><MessageCircle className="h-4 w-4" />WhatsApp</a> : <button disabled className={action}>Sin WhatsApp</button>}<button type="button" onClick={() => setPdfStore(store)} disabled={!store.catalogs.length} className={`${action} col-span-2`}><FileDown className="h-4 w-4" />Descargar PDF del cliente</button></div>
+            <div className="mt-4 grid grid-cols-2 gap-2">{catalog ? <a href={publicCatalogPath(catalog.public_slug || catalog.id)} target="_blank" rel="noopener noreferrer" className={action}>Ver tienda<ArrowUpRight className="h-4 w-4" /></a> : <button disabled className={action}>Sin enlace activo</button>}{whatsapp ? <a href={`https://wa.me/${whatsapp}`} target="_blank" rel="noopener noreferrer" className={`${action} !border-emerald-100 !text-emerald-700 hover:!bg-emerald-50`}><MessageCircle className="h-4 w-4" />WhatsApp</a> : <button disabled className={action}>Sin WhatsApp</button>}<button type="button" onClick={() => setPdfStore(store)} disabled={!store.catalogs.length} className={`${action} col-span-2`}><FileDown className="h-4 w-4" />Descargar PDF del cliente</button></div>
           </div>
         </article>;
       })}

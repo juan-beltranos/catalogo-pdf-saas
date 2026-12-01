@@ -9,7 +9,7 @@ import { formatCurrency } from "../constants";
 import { facebookUrl, getCurrencyForWaCountry, instagramUrl, normalizeWaNumber, type CatalogCurrency } from "../helper/social";
 import { ProductThumb } from "./ProductThumb";
 
-export function DigitalCatalog({ catalogName, storeInfo, products }: { catalogName: string; storeInfo: StoreInfo; products: Product[] }) {
+export function DigitalCatalog({ catalogName, storeInfo, products, audienceName }: { catalogName: string; storeInfo: StoreInfo; products: Product[]; audienceName?: string }) {
   const [cart, setCart] = useState<Record<string, number>>({});
   const [cartOpen, setCartOpen] = useState(false);
   const [selectedProduct, setSelectedProduct] = useState<Product | null>(null);
@@ -98,7 +98,7 @@ export function DigitalCatalog({ catalogName, storeInfo, products }: { catalogNa
             <div className="-mt-10 grid h-[68px] w-[68px] shrink-0 place-items-center overflow-hidden rounded-2xl border-4 border-white bg-white shadow-md sm:h-20 sm:w-20">
               {storeInfo.logo ? <img src={storeInfo.logo} alt={`Logo de ${storeInfo.name || catalogName}`} className="h-full w-full object-contain" /> : <span className="text-2xl font-black text-white" style={{ backgroundColor: primary }}>{(storeInfo.name || catalogName).slice(0, 1)}</span>}
             </div>
-            <div className="min-w-0 flex-1"><h1 className="truncate text-base font-extrabold sm:text-xl">{storeInfo.name || catalogName}</h1><p className="truncate text-xs text-slate-500">{catalogName}</p><span className="mt-1 inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-bold text-emerald-700"><span className="h-1.5 w-1.5 rounded-full bg-emerald-500"/>Pedidos por WhatsApp</span></div>
+            <div className="min-w-0 flex-1"><h1 className="truncate text-base font-extrabold sm:text-xl">{storeInfo.name || catalogName}</h1><p className="truncate text-xs text-slate-500">{catalogName}{audienceName ? ` · ${audienceName}` : ""}</p><span className="mt-1 inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-bold text-emerald-700"><span className="h-1.5 w-1.5 rounded-full bg-emerald-500"/>Pedidos por WhatsApp</span></div>
             <div className="flex shrink-0 items-center gap-2"><button onClick={() => void shareCatalog()} aria-label="Compartir catálogo" className="grid h-9 w-9 place-items-center rounded-full border border-slate-200 text-slate-600 hover:bg-slate-50"><Share2 className="h-4 w-4"/></button><button onClick={() => setCartOpen(true)} aria-label={`Abrir carrito, ${count} productos`} className="relative grid h-10 w-10 place-items-center rounded-xl text-white shadow-sm" style={{ backgroundColor: primary }}><ShoppingCart className="h-5 w-5"/>{count > 0 && <span className="absolute -right-1 -top-1 grid h-5 min-w-5 place-items-center rounded-full bg-slate-900 px-1 text-[10px] font-bold text-white">{count}</span>}</button></div>
           </div>
           <div className="mt-3 flex items-center gap-3 border-t border-slate-100 pt-2 text-slate-500">

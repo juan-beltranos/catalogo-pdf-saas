@@ -2,7 +2,8 @@
 
 import { useEffect, useRef, useState } from "react";
 import { Eye, Edit3, RotateCcw, Sparkles } from "lucide-react";
-import type { Product, StoreInfo, TemplateId, ViewMode } from "../types";
+import type { Product, StoreInfo, TemplateId, ViewMode, PriceAudience } from "../types";
+import { audienceProduct } from "../helper/audiencePrices";
 import { ProductManager } from "./ProductManager";
 import { StoreForm } from "./StoreForm";
 import { TemplateSelector } from "./TemplateSelector";
@@ -34,6 +35,20 @@ const DEFAULT_PRODUCTS: Product[] = [
 export function DemoApp() {
   const [storeInfo, setStoreInfo] = useState<StoreInfo>(DEFAULT_STORE);
   const [products, setProducts] = useState<Product[]>(DEFAULT_PRODUCTS);
+  const [selectedAudience, setSelectedAudience] = useState("");
+  const audiences = storeInfo.priceAudiences || [];
+  const audienceId = audiences.some(a => a.id === selectedAudience) ? selectedAudience : "";
+  const pricedProducts = products.map(product => audienceProduct(product, audienceId));
+  const saveAudience = async (audience: PriceAudience, remove = false) => {
+    setStoreInfo(info => ({ ...info, priceAudiences: remove
+      ? (info.priceAudiences || []).filter(a => a.id !== audience.id)
+      : [...(info.priceAudiences || []).filter(a => a.id !== audience.id), audience] }));
+    if (remove) setProducts(items => items.map(product => {
+      const prices = { ...product.audiencePrices }; delete prices[audience.id];
+      return { ...product, audiencePrices: prices };
+    }));
+    return true;
+  };
   const [viewMode, setViewMode] = useState<ViewMode>("editor");
   const [activeModule, setActiveModule] = useState<"products" | "design" | "store">("products");
   const [ready, setReady] = useState(false);
@@ -82,6 +97,9 @@ export function DemoApp() {
       </header>
 
       <main className="mx-auto max-w-7xl px-4 py-5 sm:py-8">
+        <label className="mb-4 block text-sm font-semibold">Público del PDF
+          <select aria-label="Público del PDF" value={audienceId} onChange={e => setSelectedAudience(e.target.value)} className="ml-3 rounded-xl border px-3 py-2"><option value="">Precio general</option>{audiences.map(a => <option key={a.id} value={a.id}>{a.name}</option>)}</select>
+        </label>
         <div className="mb-5 flex items-start gap-3 rounded-xl border border-blue-100 bg-blue-50 p-4 text-sm text-blue-900"><Sparkles className="mt-0.5 h-5 w-5 shrink-0"/><p>Prueba el editor con datos de ejemplo. Lo que hagas aquí se guarda solo en esta pestaña del navegador y no modifica ninguna cuenta.</p></div>
         {viewMode === "editor" ? (
           <div className="grid gap-5 lg:grid-cols-[220px_minmax(0,1fr)]">
@@ -90,7 +108,7 @@ export function DemoApp() {
               <p className="hidden px-3 pt-2 text-xs text-slate-500 lg:block">Funciones Premium · hasta {DEMO_PRODUCT_LIMIT} productos.</p>
             </nav>
             <section className="min-w-0 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:p-6">
-              {activeModule === "products" && <ProductManager products={products} allProductCount={products.length} plan={plan} currency={currency} localOnly onAdd={(product) => { setProducts((items) => [product, ...items]); }} onRemove={(id) => { setProducts((items) => items.filter((item) => item.id !== id)); }} onRemoveAll={() => { setProducts([]); }} onUpdate={(id, updates) => { setProducts((items) => items.map((item) => item.id === id ? { ...item, ...updates } : item)); }} />}
+              {activeModule === "products" && <ProductManager audiences={audiences} onSaveAudience={saveAudience} products={products} allProductCount={products.length} plan={plan} currency={currency} localOnly onAdd={(product) => { setProducts((items) => [product, ...items]); }} onRemove={(id) => { setProducts((items) => items.filter((item) => item.id !== id)); }} onRemoveAll={() => { setProducts([]); }} onUpdate={(id, updates) => { setProducts((items) => items.map((item) => item.id === id ? { ...item, ...updates } : item)); }} />}
               {activeModule === "design" && <><h2 className="mb-5 text-xl font-bold">Diseño del PDF</h2><TemplateSelector selectedId={storeInfo.templateId} storeInfo={storeInfo} products={products} onSelect={(templateId: TemplateId) => setStoreInfo((info) => ({ ...info, templateId }))} pdfProductsPerPage={storeInfo.pdfProductsPerPage ?? 4} onPdfProductsPerPageChange={(count) => setStoreInfo((info) => ({ ...info, pdfProductsPerPage: count }))} advancedLayouts/></>}
               {activeModule === "store" && <><h2 className="mb-5 text-xl font-bold">Mi tienda</h2><StoreForm storeInfo={storeInfo} onUpdate={(updates) => setStoreInfo((info) => ({ ...info, ...updates }))} canCustomize localOnly/></>}
             </section>
@@ -98,8 +116,8 @@ export function DemoApp() {
         ) : (
           <div className="flex flex-col items-center">
             <div className="mb-5 text-center"><h2 className="text-2xl font-bold">Vista previa · {storeInfo.name || "Mi tienda"}</h2><p className="mt-1 text-sm text-slate-500">Así verán tus clientes el catálogo.</p></div>
-            {ready && <div className="mb-5"><ExportButton targetRef={previewRef} fileName={storeInfo.name || "mi-catalogo"} products={products} businessWhatsapp={storeInfo.whatsapp} businessWhatsappCountryCode={storeInfo.whatsappCountryCode} currency={currency} pdfProductsPerPage={storeInfo.pdfProductsPerPage ?? 4}/></div>}
-            <div className="w-full overflow-x-auto rounded-2xl border border-slate-200 bg-slate-200/50 p-2"><CatalogPreview storeInfo={storeInfo} products={products} previewRef={previewRef} pdfProductsPerPage={storeInfo.pdfProductsPerPage ?? 4}/></div>
+            {ready && <div className="mb-5"><ExportButton targetRef={previewRef} fileName={`${storeInfo.name || "mi-catalogo"}${audienceId ? `-${audiences.find(a => a.id === audienceId)?.name}` : ""}`} products={pricedProducts} businessWhatsapp={storeInfo.whatsapp} businessWhatsappCountryCode={storeInfo.whatsappCountryCode} currency={currency} pdfProductsPerPage={storeInfo.pdfProductsPerPage ?? 4}/></div>}
+            <div className="w-full overflow-x-auto rounded-2xl border border-slate-200 bg-slate-200/50 p-2"><CatalogPreview storeInfo={storeInfo} products={pricedProducts} previewRef={previewRef} pdfProductsPerPage={storeInfo.pdfProductsPerPage ?? 4}/></div>
           </div>
         )}
       </main>

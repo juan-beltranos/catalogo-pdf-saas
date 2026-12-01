@@ -1,6 +1,8 @@
 import { getProductCategories, categoryFields, categoryCount, hasCategory } from "../helper/productCategories";
 import React, { useEffect, useMemo, useState } from "react";
-import { Product } from "../types";
+import { PriceAudienceManager } from "./PriceAudienceManager";
+import { audienceColumn, readAudiencePrices, parseAudiencePrice } from "../helper/audiencePrices";
+import { Product, PriceAudience } from "../types";
 import {
   Plus,
   Trash2,
@@ -45,9 +47,10 @@ import { PlanLimits } from "../lib/plans";
 
 interface ProductManagerProps {
   products: Product[];
+  audiences?: PriceAudience[];
+  onSaveAudience?: (audience: PriceAudience, remove?: boolean) => Promise<boolean>;
   allProductCount?: number;
   plan: PlanLimits;
-  canUseWholesalePrice?: boolean;
   currency?: CatalogCurrency;
   headerAction?: React.ReactNode;
   onAdd: (product: Product) => void | Promise<boolean>;
@@ -243,8 +246,9 @@ const normalizeHtml = (s: any): string => {
 export const ProductManager: React.FC<ProductManagerProps> = ({
   products,
   allProductCount = products.length,
+  audiences = [],
+  onSaveAudience,
   plan,
-  canUseWholesalePrice = plan.name === "Suscripción",
   currency = 'COP',
   headerAction,
   onAdd,
@@ -262,7 +266,7 @@ export const ProductManager: React.FC<ProductManagerProps> = ({
     name: "",
     sku: "",
     price: "",
-    wholesalePrice: "",
+    audiencePrices: {} as Record<string, string>,
     originalPrice: "",
     description: "",
     quantity: "",
@@ -503,7 +507,7 @@ export const ProductManager: React.FC<ProductManagerProps> = ({
       name: "",
       sku: "",
       price: "",
-      wholesalePrice: "",
+        audiencePrices: {} as Record<string, string>,
       originalPrice: "",
       quantity: "",
       description: "",
@@ -524,10 +528,10 @@ export const ProductManager: React.FC<ProductManagerProps> = ({
 
   const handleOpenEdit = async (product: Product) => {
     setFormData({
+      audiencePrices: Object.fromEntries(Object.entries(product.audiencePrices || {}).map(([id, price]) => [id, String(price)])),
       name: product.name,
       sku: ((product as any).sku || "").toString(),
       price: product.price.toString(),
-      wholesalePrice: typeof product.wholesalePrice === "number" ? String(product.wholesalePrice) : "",
       originalPrice:
         typeof (product as any).originalPrice === "number" &&
           (product as any).originalPrice > 0
@@ -629,7 +633,6 @@ export const ProductManager: React.FC<ProductManagerProps> = ({
     const categoryFinal = categoryFields(selectedCategories);
 
     const price = parseFloat(formData.price) || 0;
-    const wholesalePrice = formData.wholesalePrice.trim() === "" ? undefined : Math.max(0, parseFloat(formData.wholesalePrice) || 0);
     const parsedOriginalPrice = parseFloat(formData.originalPrice);
 
     const originalPrice =
@@ -639,11 +642,19 @@ export const ProductManager: React.FC<ProductManagerProps> = ({
           ? parsedOriginalPrice
           : undefined;
 
+    const audiencePrices: Record<string, number> = {};
+    for (const audience of audiences) {
+      const raw = formData.audiencePrices[audience.id];
+      if (raw == null || raw.trim() === "") continue;
+      const amount = Number(raw);
+      if (!Number.isFinite(amount) || amount < 0) { window.alert(`Precio inválido para ${audience.name}.`); return; }
+      audiencePrices[audience.id] = amount;
+    }
     const productData = {
+      audiencePrices,
       name: formData.name,
       sku: formData.sku.trim(),
       price,
-      ...(canUseWholesalePrice ? { wholesalePrice } : {}),
       originalPrice,
       quantity:
         formData.quantity.trim() === ""
@@ -671,7 +682,7 @@ export const ProductManager: React.FC<ProductManagerProps> = ({
         name: productData.name as string,
         sku: productData.sku || "",
         price: productData.price as number,
-        wholesalePrice: productData.wholesalePrice as number | undefined,
+        audiencePrices: productData.audiencePrices,
         originalPrice: productData.originalPrice as number | undefined,
         quantity: (productData.quantity as number) ?? 0,
         description: productData.description as string,
@@ -729,9 +740,9 @@ export const ProductManager: React.FC<ProductManagerProps> = ({
   // ─── IMPORTAR EXCEL ────────────────────────────────────────────────────────
 
   const mapExcelRow = (row: ExcelRow, index: number): Product | null => {
-    const name = toStr(
-      getField(row, "nombre", "name", "producto", "title", "articulo", "item")
-    );
+    const existing = products.find(p => p.id === toStr(getField(row, "id", "product_id", "producto_id", "id_producto")))
+      || products.find(p => !!p.sku && p.sku.toLowerCase() === toStr(getField(row, "sku", "codigo_sku", "codigo")).toLowerCase());
+    const name = toStr(getField(row, "nombre", "name", "producto", "title", "articulo", "item")) || existing?.name || "";
 
     if (!name) return null;
 
@@ -864,15 +875,16 @@ export const ProductManager: React.FC<ProductManagerProps> = ({
     const featuredRaw = getField(row, "destacado", "featured", "star", "especial");
     const hiddenRaw = getField(row, "oculto", "hidden", "inactivo", "inactive");
 
-    return {
+    const parsed: Product = {
       id:
-        toStr(idRaw) ||
+        existing?.id || toStr(idRaw) ||
         (typeof crypto !== "undefined" && "randomUUID" in crypto
           ? crypto.randomUUID()
           : `${Date.now()}-${index}`),
       sku,
       name,
       price,
+      audiencePrices: readAudiencePrices(row, audiences, parseAudiencePrice),
       originalPrice,
       description,
       ...categoryFields(category.split(";")),
@@ -883,15 +895,26 @@ export const ProductManager: React.FC<ProductManagerProps> = ({
       featured: toBool(featuredRaw, false),
       hidden: toBool(hiddenRaw, false),
     } as Product;
+    if (!existing) return parsed;
+    // Price-only spreadsheets must not erase product details or the base price.
+    const aliases: Partial<Record<keyof Product, string[]>> = {
+      name: ["nombre", "name", "producto", "title", "articulo", "item"], sku: ["sku", "codigo_sku", "codigo", "codigo_producto", "code", "referencia", "ref"],
+      price: ["precio", "price", "valor", "costo", "cost", "precio_actual"], originalPrice: ["precio_anterior", "original_price", "originalPrice", "old_price"],
+      description: ["descripcion", "description", "detalle", "detail", "info"], category: ["categorias", "categories", "categoria", "category", "tipo", "grupo", "seccion"],
+      quantity: ["cantidad", "quantity", "stock", "inventario", "existencias"], image: ["imagenes_urls", "imagenes_url", "imagenes", "imagen_url", "imagen", "image", "foto", "image_url", "url"],
+      imageId: ["image_id", "imageId", "id_imagen", "imagen_id"], order: ["orden", "order", "posicion", "position", "sort_order"], featured: ["destacado", "featured", "star", "especial"], hidden: ["oculto", "hidden", "inactivo", "inactive"],
+    };
+    for (const [field, keys] of Object.entries(aliases)) {
+      if (getField(row, ...keys) === undefined) {
+        (parsed as any)[field] = (existing as any)[field];
+        if (field === "category") parsed.categories = existing.categories;
+      }
+    }
+    return parsed;
   };
 
 
   const handleExportExcel = () => {
-    if (!products.length) {
-      alert("No hay productos para exportar.");
-      return;
-    }
-
     const sortedProducts = [...products].sort((a, b) => {
       const ao = typeof a.order === "number" ? a.order : Number(a.id);
       const bo = typeof b.order === "number" ? b.order : Number(b.id);
@@ -919,6 +942,7 @@ export const ProductManager: React.FC<ProductManagerProps> = ({
       orden: typeof p.order === "number" ? p.order : index,
       destacado: p.featured ? "si" : "no",
       oculto: p.hidden ? "si" : "no",
+      ...Object.fromEntries(audiences.map(a => [audienceColumn(a.name), p.audiencePrices?.[a.id] ?? ""])),
     }));
 
     const worksheet = XLSX.utils.json_to_sheet(rows, {
@@ -936,6 +960,7 @@ export const ProductManager: React.FC<ProductManagerProps> = ({
         "orden",
         "destacado",
         "oculto",
+        ...audiences.map(a => audienceColumn(a.name)),
       ],
     });
 
@@ -994,6 +1019,8 @@ export const ProductManager: React.FC<ProductManagerProps> = ({
         return;
       }
 
+      const unknownColumns = Object.keys(rows[0]).filter(key => /^publico_/i.test(key) && !audiences.some(a => audienceColumn(a.name) === audienceColumn(key.replace(/^publico_/i, ""))));
+      if (unknownColumns.length) throw new Error(`Crea primero los públicos de estas columnas: ${unknownColumns.join(", ")}`);
       const mapped = rows
         .map((row, i) => mapExcelRow(row, i))
         .filter((p): p is Product => p !== null && !!p.name);
@@ -1011,7 +1038,7 @@ export const ProductManager: React.FC<ProductManagerProps> = ({
       setExcelPreview({ rows, mapped, fileName: file.name });
     } catch (err) {
       console.error("Error leyendo Excel:", err);
-      alert("No se pudo leer el archivo. Asegúrate de que sea un .xlsx o .xls válido.");
+      alert((err instanceof Error ? err.message + "\n" : "") + "No se pudo leer el archivo. Asegúrate de que sea un .xlsx o .xls válido.");
     }
   };
 
@@ -1030,6 +1057,7 @@ export const ProductManager: React.FC<ProductManagerProps> = ({
 
     try {
       let importedCount = 0;
+      const workingProducts = [...products];
       const productsWithoutImportedImages: string[] = [];
 
       const prepareImportedProduct = async (product: Product) => {
@@ -1070,7 +1098,7 @@ export const ProductManager: React.FC<ProductManagerProps> = ({
         const importedSku = (p.sku || "").trim().toLowerCase();
         const importedName = (p.name || "").trim().toLowerCase();
         const importedCategory = (p.category || "").trim().toLowerCase();
-        const existingProduct = products.find((existing) => {
+        const existingProduct = workingProducts.find((existing) => {
           if (String(existing.id) === String(p.id)) return true;
           const existingSku = (existing.sku || "").trim().toLowerCase();
           if (importedSku && existingSku && importedSku === existingSku) return true;
@@ -1081,7 +1109,9 @@ export const ProductManager: React.FC<ProductManagerProps> = ({
           );
         });
         const { product: preparedProduct, uploadedImageKey, imageImportFailed } =
-          await prepareImportedProduct(p);
+          existingProduct && p.image === existingProduct.image
+            ? { product: p, uploadedImageKey: "", imageImportFailed: false }
+            : await prepareImportedProduct(p);
         if (imageImportFailed) productsWithoutImportedImages.push(p.name);
 
         if (existingProduct) {
@@ -1094,6 +1124,7 @@ export const ProductManager: React.FC<ProductManagerProps> = ({
 
           const saved = await onUpdate(existingProduct.id, {
             ...updates,
+            audiencePrices: { ...existingProduct.audiencePrices, ...updates.audiencePrices },
             order:
               typeof updates.order === "number"
                 ? updates.order
@@ -1120,6 +1151,8 @@ export const ProductManager: React.FC<ProductManagerProps> = ({
           importedCount += 1;
         }
 
+        const applied = { ...preparedProduct, id: existingProduct?.id || preparedProduct.id, audiencePrices: { ...existingProduct?.audiencePrices, ...preparedProduct.audiencePrices } };
+        if (existingProduct) workingProducts[workingProducts.indexOf(existingProduct)] = applied;
         setExcelImportProgress({
           completed: index + 1,
           total: excelPreview.mapped.length,
@@ -1420,6 +1453,8 @@ export const ProductManager: React.FC<ProductManagerProps> = ({
 
   return (
     <div className="min-w-0 space-y-4 mb-24">
+      {onSaveAudience && <PriceAudienceManager audiences={audiences} onSave={onSaveAudience} />}
+      <p className="text-xs text-slate-500">Excel: descarga la plantilla desde «Exportar Excel». Las columnas publico_nombre crean o actualizan precios; una celda vacía conserva el precio existente. Quita un precio desde el formulario del producto.</p>
       {/* Header */}
       <div className="mb-2 space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-3">
@@ -2133,25 +2168,11 @@ export const ProductManager: React.FC<ProductManagerProps> = ({
                   </div>
                 </div>
 
-                <div className="space-y-2">
-                  <label className="flex items-center gap-2 text-sm font-semibold text-slate-700" htmlFor="wholesale-price">Precio mayorista <span className="rounded-full bg-blue-100 px-2 py-0.5 text-[10px] font-bold text-blue-700">SUSCRIPCIÓN</span></label>
-                  <div className="relative">
-                    <span className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-400">$</span>
-                    <input
-                      id="wholesale-price"
-                      type="number"
-                      min={0}
-                      step="0.01"
-                      placeholder="Precio mayorista (opcional)"
-                      value={formData.wholesalePrice}
-                      disabled={!canUseWholesalePrice}
-                      onChange={(e) => setFormData((prev) => ({ ...prev, wholesalePrice: e.target.value }))}
-                      className="w-full rounded-xl border border-slate-200 py-2 pl-8 pr-4 outline-none focus:ring-2 focus:ring-blue-500 disabled:cursor-not-allowed disabled:bg-slate-100 disabled:text-slate-400"
-                    />
-                  </div>
-                  <p className={`text-[11px] ${canUseWholesalePrice ? "text-blue-600" : "text-slate-400"}`}>
-                    {canUseWholesalePrice ? "Se usará automáticamente en los catálogos mayoristas." : "Disponible únicamente con una suscripción activa."}
-                  </p>
+                <div className="space-y-3 rounded-xl border border-blue-100 bg-blue-50/30 p-4 md:col-span-2">
+                  <h3 className="text-sm font-semibold text-slate-800">Precios por público</h3>
+                  <p className="text-xs text-slate-500">Deja vacío para usar el precio general. Borra el valor para quitar un precio personalizado.</p>
+                  {audiences.map(a => <div key={a.id} className="flex flex-wrap items-center gap-2"><label htmlFor={'audience-' + a.id} className="min-w-0 flex-1 text-sm">{a.name}</label><input id={'audience-' + a.id} type="number" min={0} step="0.01" placeholder="Precio general" value={formData.audiencePrices[a.id] ?? ""} onChange={e => setFormData(prev => ({ ...prev, audiencePrices: { ...prev.audiencePrices, [a.id]: e.target.value } }))} className="w-40 rounded-xl border px-3 py-2 text-sm" /></div>)}
+                  {onSaveAudience && <PriceAudienceManager audiences={audiences} onSave={onSaveAudience} />}
                 </div>
 
                 <div className="space-y-2">
@@ -2502,11 +2523,6 @@ export const ProductManager: React.FC<ProductManagerProps> = ({
                               )}
                             </div>
 
-                            {canUseWholesalePrice && typeof product.wholesalePrice === "number" && (
-                              <p className="mt-1 inline-flex items-center gap-1 rounded-md bg-blue-50 px-2 py-1 text-[11px] font-semibold text-blue-700">
-                                Mayorista: {formatCurrency(product.wholesalePrice, currency)}
-                              </p>
-                            )}
 
                             <p className="text-xs text-slate-500 mt-1">
                               Cantidad:{" "}

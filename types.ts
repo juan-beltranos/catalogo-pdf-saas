@@ -1,7 +1,10 @@
 
 import type { WaCountryCode } from "./helper/social";
 
+export interface PriceAudience { id: string; name: string; }
+
 export interface Product {
+  audiencePrices?: Record<string, number>;
   id: string;
   name: string;
   price: number;
@@ -24,6 +27,7 @@ export type TemplateId = 'minimalist' | 'classic' | 'modern';
 export type ImageFit = 'contain' | 'cover' | 'cover-top' | 'square-contain' | 'tall-cover';
 
 export interface StoreInfo {
+  priceAudiences?: PriceAudience[];
   name: string;
   whatsapp: string;
   whatsappCountryCode?: WaCountryCode;
@@ -50,6 +54,7 @@ export type ViewMode = 'editor' | 'preview';
 export type CatalogAudience = 'retail' | 'wholesale';
 
 export interface CatalogSummary {
+  publicSlug?: string;
   id: string;
   businessId: string;
   name: string;

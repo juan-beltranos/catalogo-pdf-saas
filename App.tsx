@@ -1,6 +1,8 @@
 "use client";
 
 import React, { useEffect, useState, useRef } from "react";
+import { publicCatalogPath } from "./helper/publicCatalog";
+import { audienceProduct } from "./helper/audiencePrices";
 import { useCatalog } from "./hooks/useCatalog.ts";
 import { StoreForm } from "./components/StoreForm.tsx";
 import { ProductManager } from "./components/ProductManager.tsx";
@@ -58,6 +60,7 @@ const FeatureState: React.FC<{ enabled: boolean; label: string }> = ({ enabled, 
 
 const CatalogApp: React.FC<{ user: User }> = ({ user }) => {
   const {
+    saveAudience,
     storeInfo,
     products,
     libraryProducts,
@@ -82,6 +85,12 @@ const CatalogApp: React.FC<{ user: User }> = ({ user }) => {
     error,
   } = useCatalog(user);
 
+  const [selectedAudience, setSelectedAudience] = useState("");
+  const audiences = storeInfo.priceAudiences || [];
+  const audienceId = audiences.some(a => a.id === selectedAudience) ? selectedAudience : "";
+  const audience = audiences.find(a => a.id === audienceId);
+  const pricedProducts = products.map(p => audienceProduct(p, audienceId));
+  const publicPath = publicCatalogPath(activeCatalog?.publicSlug || activeCatalogId || "", audienceId);
   const [viewMode, setViewMode] = useState<ViewMode>("editor");
   const [activeModule, setActiveModule] = useState<WorkspaceModule>("products");
   const previewRef = useRef<HTMLDivElement>(null);
@@ -153,8 +162,8 @@ const CatalogApp: React.FC<{ user: User }> = ({ user }) => {
 
           <div className="flex shrink-0 items-center gap-1">
             {activeCatalog?.status === "active" && <>
-              <a href={`/catalogo/${activeCatalog.id}`} target="_blank" rel="noopener noreferrer" title="Ver catálogo digital" className="inline-flex items-center gap-1.5 rounded-lg px-2 py-2 text-sm font-semibold text-blue-700 hover:bg-blue-50"><ExternalLink className="h-4 w-4"/><span className="hidden xl:inline">Catálogo digital</span></a>
-              <button type="button" aria-label="Copiar enlace del catálogo digital" title="Copiar enlace" onClick={() => void navigator.clipboard.writeText(`${window.location.origin}/catalogo/${activeCatalog.id}`)} className="rounded-lg bg-blue-600 p-2 text-white hover:bg-blue-700"><Copy className="h-4 w-4"/></button>
+              <a href={publicPath} target="_blank" rel="noopener noreferrer" title="Ver catálogo digital" className="inline-flex items-center gap-1.5 rounded-lg px-2 py-2 text-sm font-semibold text-blue-700 hover:bg-blue-50"><ExternalLink className="h-4 w-4"/><span className="hidden xl:inline">Catálogo digital</span></a>
+              <button type="button" aria-label="Copiar enlace del catálogo digital" title="Copiar enlace" onClick={() => void navigator.clipboard.writeText(`${window.location.origin}${publicPath}`)} className="rounded-lg bg-blue-600 p-2 text-white hover:bg-blue-700"><Copy className="h-4 w-4"/></button>
             </>}
           </div>
 
@@ -175,6 +184,11 @@ const CatalogApp: React.FC<{ user: User }> = ({ user }) => {
       {error && <div role="alert" className="mx-auto mt-4 max-w-6xl rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">No se pudo sincronizar: {error}</div>}
 
       <main className={`mx-auto px-4 py-6 ${viewMode === "preview" ? "max-w-6xl" : "max-w-[1440px]"}`}>
+        <div className="mb-5 rounded-2xl border border-slate-200 bg-white p-4">
+          <label htmlFor="catalog-audience" className="mb-2 block text-sm font-semibold">Público del PDF y enlace digital</label>
+          <select id="catalog-audience" value={audienceId} onChange={e => setSelectedAudience(e.target.value)} className="w-full rounded-xl border border-slate-200 px-3 py-2 sm:max-w-sm"><option value="">Precio general</option>{audiences.map(a => <option key={a.id} value={a.id}>{a.name}</option>)}</select>
+          <p className="mt-2 text-xs text-slate-500">La vista previa, la descarga PDF y el enlace digital usan este público. Los productos sin precio personalizado usan su precio general.</p>
+        </div>
         <AnimatePresence mode="wait">
           {viewMode === "editor" ? (
             <motion.div key="editor" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="lg:flex lg:items-start lg:gap-6">
@@ -183,7 +197,7 @@ const CatalogApp: React.FC<{ user: User }> = ({ user }) => {
                 {activeModule === "admin" && isAdminUser(user) && <AdminStores />}
                 {activeCatalog?.readOnly && <div role="status" className="mb-5 flex items-center gap-2 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800"><LockKeyhole className="h-4 w-4 shrink-0" />Este catálogo está en modo lectura. Reactiva la suscripción para modificarlo.</div>}
                 {activeModule === "catalogs" && <ModulePanel icon={Package} title="Mis catálogos" description="Administra tus ediciones y selecciona el catálogo en el que quieres trabajar."><CatalogLibrary catalogs={catalogs} activeCatalogId={activeCatalogId} subscriptionActive={entitlements.subscriptionActive} libraryProducts={libraryProducts} onOpen={(id) => void openCatalog(id)} onPreview={handleCatalogPreview} onCreate={createCatalog} onDuplicate={duplicateCatalog} onArchive={archiveCatalog} onRename={renameCatalog} onDelete={deleteCatalog} onAddProducts={addLibraryProductsToCatalog} /></ModulePanel>}
-                {activeModule === "products" && <ProductManager products={products} allProductCount={libraryProducts.length} plan={plan} currency={currency} onAdd={addProduct} onRemove={removeProduct} onRemoveAll={removeAllProducts} onUpdate={updateProduct} headerAction={<button type="button" onClick={() => setActiveModule("design")} className="flex h-10 items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 text-sm font-semibold text-slate-700 shadow-sm transition hover:border-blue-200 hover:bg-blue-50 hover:text-blue-700"><LayoutTemplate className="h-4 w-4" />Diseño del PDF</button>} />}
+                {activeModule === "products" && <ProductManager audiences={audiences} onSaveAudience={saveAudience} products={products} allProductCount={libraryProducts.length} plan={plan} currency={currency} onAdd={addProduct} onRemove={removeProduct} onRemoveAll={removeAllProducts} onUpdate={updateProduct} headerAction={<button type="button" onClick={() => setActiveModule("design")} className="flex h-10 items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 text-sm font-semibold text-slate-700 shadow-sm transition hover:border-blue-200 hover:bg-blue-50 hover:text-blue-700"><LayoutTemplate className="h-4 w-4" />Diseño del PDF</button>} />}
                 {activeModule === "design" && <ModulePanel icon={LayoutTemplate} title="Diseño del PDF" description="Elige la plantilla y define cómo se distribuyen los productos en cada página."><TemplateSelector selectedId={storeInfo.templateId} storeInfo={storeInfo} products={products} onSelect={handleTemplateSelect} pdfProductsPerPage={(storeInfo as any).pdfProductsPerPage ?? 4} onPdfProductsPerPageChange={handlePdfProductsPerPageChange} advancedLayouts={entitlements.canUseAdvancedLayouts} /></ModulePanel>}
                 {activeModule === "store" && <ModulePanel icon={Store} title="Mi tienda" description="Configura la identidad, información de contacto y redes de tu negocio."><StoreForm storeInfo={storeInfo} onUpdate={updateStoreInfo} canCustomize={entitlements.canCustomizeBrand} /></ModulePanel>}
                 {activeModule === "tools" && <ModulePanel icon={Sparkles} title="Herramientas" description="Prepara tu PDF para compartirlo y conviértelo en una experiencia digital.">{!entitlements.canUsePremiumProductTools && <PremiumNotice title="Herramientas Premium" description="Este módulo está incluido en Premium o con una suscripción activa." />}<div className={`grid gap-4 md:grid-cols-2 ${!entitlements.canUsePremiumProductTools ? "opacity-60" : ""}`}><ToolCard title="Optimizar o comprimir PDF" description="Reduce el peso de tu catálogo antes de compartirlo." href="https://www.ilovepdf.com/es/comprimir_pdf" label="Comprimir PDF" locked={!entitlements.canUsePremiumProductTools} /><ToolCard title="Crear catálogo digital" description="Convierte tu PDF en un catálogo interactivo para tus clientes." href="https://heyzine.com/es" label="Abrir Heyzine" locked={!entitlements.canUsePremiumProductTools} /></div></ModulePanel>}
@@ -211,8 +225,8 @@ const CatalogApp: React.FC<{ user: User }> = ({ user }) => {
 
               <ExportButton
                 targetRef={previewRef}
-                fileName={storeInfo.name || "mi-catalogo"}
-                products={products}
+                fileName={`${storeInfo.name || "mi-catalogo"}${audience ? `-${audience.name}` : ""}`}
+                products={pricedProducts}
                 businessWhatsapp={storeInfo.whatsapp || ""}
                 businessWhatsappCountryCode={storeInfo.whatsappCountryCode}
                 currency={currency}
@@ -225,7 +239,7 @@ const CatalogApp: React.FC<{ user: User }> = ({ user }) => {
               <div className="flex w-full justify-center overflow-x-auto rounded-3xl border border-slate-200 bg-slate-200/50 shadow-inner">
                 <CatalogPreview
                   storeInfo={storeInfo}
-                  products={products}
+                  products={pricedProducts}
                   previewRef={previewRef}
                   pdfProductsPerPage={
                     (storeInfo as any).pdfProductsPerPage ?? 4
@@ -269,7 +283,7 @@ const CatalogApp: React.FC<{ user: User }> = ({ user }) => {
         <ExportButton
           targetRef={previewRef}
           fileName={storeInfo.name || "mi-catalogo"}
-          products={products}
+          products={pricedProducts}
           businessWhatsapp={storeInfo.whatsapp || ""}
           businessWhatsappCountryCode={storeInfo.whatsappCountryCode}
           currency={currency}

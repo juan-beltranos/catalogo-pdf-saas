@@ -1,0 +1,40 @@
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+import { PGlite } from "@electric-sql/pglite";
+
+const db = new PGlite();
+const owner = "11111111-1111-4111-8111-111111111111";
+const other = "22222222-2222-4222-8222-222222222222";
+const business = "33333333-3333-4333-8333-333333333333";
+const otherBusiness = "44444444-4444-4444-8444-444444444444";
+const catalog = "55555555-5555-4555-8555-555555555555";
+const otherCatalog = "66666666-6666-4666-8666-666666666666";
+try {
+  await db.exec(`create role authenticated;
+    create schema auth;
+    create function auth.uid() returns uuid language sql as $$ select nullif(current_setting('test.uid', true), '')::uuid $$;
+    create table public.businesses(id uuid primary key, owner_id uuid, name text);
+    create table public.catalogs(id uuid primary key default gen_random_uuid(), business_id uuid references public.businesses, name text, is_primary boolean default false);
+    alter table public.businesses enable row level security;
+    alter table public.catalogs enable row level security;
+    create policy business_owner on public.businesses for all to authenticated using (owner_id = auth.uid()) with check (owner_id = auth.uid());
+    create policy catalog_owner on public.catalogs for all to authenticated using (exists(select 1 from public.businesses b where b.id = business_id and b.owner_id = auth.uid())) with check (exists(select 1 from public.businesses b where b.id = business_id and b.owner_id = auth.uid()));
+    grant usage on schema public, auth to authenticated;
+    grant select, insert, update, delete on public.businesses, public.catalogs to authenticated;
+    insert into public.businesses values ('${business}', '${owner}', 'Tienda Ágil'), ('${otherBusiness}', '${other}', 'Tienda Ágil');
+    insert into public.catalogs(id, business_id, name, is_primary) values ('${catalog}', '${business}', 'Principal', true);`);
+  await db.exec(await readFile(new URL("../supabase/migrations/20261201123810_catalog_public_slugs.sql", import.meta.url), "utf8"));
+  assert.equal((await db.query("select public_slug from public.catalogs where id = $1", [catalog])).rows[0].public_slug, "tienda-agil");
+  await db.exec(`set role authenticated; set test.uid = '${other}';`);
+  assert.equal((await db.query("select * from public.catalogs")).rows.length, 0);
+  await db.query("insert into public.catalogs(id,business_id,name,is_primary) values ($1,$2,'Principal',true)", [otherCatalog, otherBusiness]);
+  assert.equal((await db.query("select public_slug from public.catalogs")).rows[0].public_slug, "tienda-agil-2");
+  await db.query("insert into public.catalogs(business_id,name) values ($1,'Ofertas especiales')", [otherBusiness]);
+  assert.ok((await db.query("select public_slug from public.catalogs")).rows.some(row => row.public_slug === "tienda-agil-ofertas-especiales"));
+  await db.query("update public.businesses set name = 'Nueva Tienda' where id = $1", [otherBusiness]);
+  assert.ok((await db.query("select public_slug from public.catalogs")).rows.some(row => row.public_slug === "nueva-tienda"));
+  assert.ok((await db.query("select public_slug from public.catalogs")).rows.some(row => row.public_slug === "nueva-tienda-ofertas-especiales"));
+  await db.exec(`set test.uid = '${owner}';`);
+  assert.equal((await db.query("select public_slug from public.catalogs where id = $1", [catalog])).rows[0].public_slug, "tienda-agil");
+  console.log("Public catalog migration: existing catalogs, accented names, private collisions, editions, ownership and store renaming passed.");
+} finally { await db.close(); }
