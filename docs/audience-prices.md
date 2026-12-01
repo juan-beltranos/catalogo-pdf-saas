@@ -2,7 +2,7 @@
 
 Aplica `supabase/migrations/20261201121908_audience_prices.sql` y luego `supabase/migrations/20261201123810_catalog_public_slugs.sql` antes de desplegar el cliente. Las migraciones son aditivas: mantienen los precios generales y los datos mayoristas anteriores. El formulario utiliza precios por público y ya no muestra el campo independiente de precio mayorista. No se han aplicado automáticamente al servidor remoto.
 
-En Productos, abre **Públicos y precios personalizados** para crear, renombrar o eliminar públicos. También puedes crearlos dentro del formulario de producto. No hay un límite de públicos. Cada público tiene un identificador estable; renombrarlo conserva sus precios y enlaces. Eliminarlo elimina sus precios de todos los productos del negocio en una transacción.
+En el formulario de creación o edición de un producto, abre **Precios por público → Públicos y precios personalizados** para crear, renombrar o eliminar públicos. Esta gestión está disponible exclusivamente dentro del formulario, junto con las categorías y los demás datos del producto. No hay un límite de públicos. Cada público tiene un identificador estable; renombrarlo conserva sus precios y enlaces. Eliminarlo elimina sus precios de todos los productos del negocio en una transacción.
 
 El formulario muestra un campo por público. Un valor vacío usa el precio general; cero es un precio personalizado válido. Vaciar un campo y guardar elimina ese precio. Los precios pertenecen al producto compartido, incluso cuando se editan desde un catálogo secundario.
 

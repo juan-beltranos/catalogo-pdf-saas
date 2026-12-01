@@ -1453,7 +1453,6 @@ export const ProductManager: React.FC<ProductManagerProps> = ({
 
   return (
     <div className="min-w-0 space-y-4 mb-24">
-      {onSaveAudience && <PriceAudienceManager audiences={audiences} onSave={onSaveAudience} />}
       <p className="text-xs text-slate-500">Excel: descarga la plantilla desde «Exportar Excel». Las columnas publico_nombre crean o actualizan precios; una celda vacía conserva el precio existente. Quita un precio desde el formulario del producto.</p>
       {/* Header */}
       <div className="mb-2 space-y-3">
