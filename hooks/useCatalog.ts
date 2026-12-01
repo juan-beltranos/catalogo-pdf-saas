@@ -11,6 +11,7 @@ import { DEFAULT_WA_COUNTRY, isWaCountryCode } from "@/helper/social";
 
 import { categoryFields, categoryCount, getProductCategories } from "../helper/productCategories";
 import { changedProductFields, retryCatalogWrite, syncErrorMessage } from "../helper/catalogSync";
+import { loadCatalogRows, loadLibraryRows } from "../helper/catalogQueries";
 
 const DEFAULT_STORE: StoreInfo = { name: "", whatsapp: "", color: "#3b82f6", templateId: "minimalist", whatsappCountryCode: DEFAULT_WA_COUNTRY, headerMode: "color", pdfProductsPerPage: 4, showPrices: true };
 const isUuid = (value: string) => /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value);
@@ -131,9 +132,8 @@ export const useCatalog = (user: User) => {
           updatedAt: catalog.updated_at, readOnly: !catalog.is_primary && !effective.subscriptionActive,
         }));
         const initialCatalog = loadedCatalogs.find((catalog) => catalog.isPrimary) || loadedCatalogs[0];
-        const result = await supabase.from("products").select("*").eq("business_id", business.id).order("sort_order");
-        if (result.error) throw result.error;
-        let loadedProducts = (result.data || []).map(rowToProduct);
+        const rows = await loadLibraryRows(supabase, business.id);
+        let loadedProducts = rows.map(rowToProduct);
         if (!loadedProducts.length) {
           const saved = localStorage.getItem(`${STORAGE_KEY}_products`);
           const legacy: Product[] = saved ? JSON.parse(saved) : [];
@@ -178,17 +178,16 @@ export const useCatalog = (user: User) => {
     if (!supabase) return false;
     const catalog = catalogs.find((item) => item.id === catalogId);
     if (!catalog) return false;
-    const { data, error: loadError } = await supabase.from("catalog_products")
-      .select("sort_order,price_override,description_override,hidden_override,products(*)")
-      .eq("catalog_id", catalogId).eq("included", true).order("sort_order");
-    if (loadError) { setError(loadError.message); return false; }
-    const selected = (data || []).map((item: any) => {
-      const product = rowToProduct(Array.isArray(item.products) ? item.products[0] : item.products);
-      const catalogPrice = catalog.audience === "wholesale" ? product.wholesalePrice ?? product.price : product.price;
-      return { ...product, order: item.sort_order, price: item.price_override == null ? catalogPrice : Number(item.price_override),
-        description: item.description_override ?? product.description, hidden: item.hidden_override ?? product.hidden };
-    });
-    setProducts(selected); setActiveCatalogId(catalogId); setError(null); return true;
+    try {
+      const data = await loadCatalogRows(supabase, catalogId);
+      const selected = data.map((item: any) => {
+        const product = rowToProduct(Array.isArray(item.products) ? item.products[0] : item.products);
+        const catalogPrice = catalog.audience === "wholesale" ? product.wholesalePrice ?? product.price : product.price;
+        return { ...product, order: item.sort_order, price: item.price_override == null ? catalogPrice : Number(item.price_override),
+          description: item.description_override ?? product.description, hidden: item.hidden_override ?? product.hidden };
+      });
+      setProducts(selected); setActiveCatalogId(catalogId); setError(null); return true;
+    } catch (cause) { setError(errorMessage(cause)); return false; }
   }, [catalogs]);
 
   const createCatalog = useCallback(async (name: string, audience: CatalogAudience = "retail") => {
