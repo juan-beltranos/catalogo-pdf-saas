@@ -58,7 +58,7 @@ export const WorkspaceSidebar: React.FC<WorkspaceSidebarProps> = ({
   const [mobileOpen, setMobileOpen] = React.useState(false);
   const [tutorialOpen, setTutorialOpen] = React.useState(false);
   const allItems: NavigationItem[] = [
-    { id: "catalogs", label: "Mis catálogos", description: "Ediciones y biblioteca", icon: FileStack },
+    { id: "catalogs", label: "Mis catálogos", description: "Negocios independientes", icon: FileStack },
     { id: "products", label: "Productos", description: "Productos y categorías", icon: Package },
     { id: "design", label: "Diseño del PDF", description: "Plantilla y distribución", icon: LayoutTemplate },
     { id: "store", label: "Mi tienda", description: "Marca y datos de contacto", icon: Store },
@@ -104,7 +104,7 @@ export const WorkspaceSidebar: React.FC<WorkspaceSidebarProps> = ({
               <span className="min-w-0 flex-1">
                 <span className="flex items-center gap-2 text-sm font-semibold">
                   {label}
-                  {locked && <LockKeyhole className="h-3.5 w-3.5 text-amber-500" aria-label="Requiere suscripción" />}
+                  {locked && <LockKeyhole className="h-3.5 w-3.5 text-amber-500" aria-label="Requiere Premium, Business o Suscripción" />}
                 </span>
                 <span className="mt-0.5 block truncate text-xs text-slate-400">{description}</span>
               </span>

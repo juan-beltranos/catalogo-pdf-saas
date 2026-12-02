@@ -3,6 +3,7 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { Building2, Search, ShieldCheck, ArrowUpRight, MessageCircle, FileDown, RefreshCw, Loader2, ChevronLeft, ChevronRight, X, Check, Mail, Package, CalendarDays } from "lucide-react";
 import { supabase } from "../lib/supabase";
+import { subscriptionPromotionMessage } from "../lib/subscription-promotion";
 import { PLANS, getPlan, type PlanId } from "../lib/plans";
 import { facebookUrl, instagramUrl, normalizeWaNumber, getCurrencyForWaCountry, WA_COUNTRIES, type WaCountryCode } from "../helper/social";
 import type { Product, StoreInfo } from "../types";
@@ -12,7 +13,7 @@ import { ExportButton } from "./ExportButton";
 
 type StoreCatalog = { public_slug?: string; id: string; name: string; is_primary: boolean; status: string };
 type AdminStore = { id: string; name: string; email: string; owner_id: string; whatsapp: string; whatsapp_country_code: WaCountryCode; logo_url: string | null; facebook: string; instagram: string; additional_info: string; lifetime_plan: PlanId; created_at: string; productCount: number; subscriptionActive: boolean; catalogs: StoreCatalog[] };
-type StoreList = { stores: AdminStore[]; total: number; stats: { total: number; basic: number; pro: number; premium: number } };
+type StoreList = { stores: AdminStore[]; total: number; stats: { total: number; basic: number; pro: number; premium: number; business: number; subscription: number } };
 type PdfData = { storeInfo: StoreInfo; products: Product[]; catalogName: string };
 
 async function adminRequest<T>(url: string, init: RequestInit = {}): Promise<T> {
@@ -25,7 +26,7 @@ async function adminRequest<T>(url: string, init: RequestInit = {}): Promise<T> 
   return data;
 }
 
-const planTone: Record<PlanId, string> = { basic: "bg-slate-100 text-slate-600", pro: "bg-blue-50 text-blue-700", premium: "bg-violet-50 text-violet-700" };
+const planTone: Record<PlanId, string> = { basic: "bg-slate-100 text-slate-600", pro: "bg-blue-50 text-blue-700", premium: "bg-violet-50 text-violet-700", business: "bg-amber-50 text-amber-700", subscription: "bg-emerald-50 text-emerald-700" };
 const control = "rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100";
 const action = "inline-flex items-center justify-center gap-2 rounded-xl border border-slate-200 px-3 py-2.5 text-sm font-semibold text-slate-600 transition hover:border-blue-200 hover:bg-blue-50 hover:text-blue-700 disabled:cursor-not-allowed disabled:opacity-40";
 
@@ -78,8 +79,8 @@ export function AdminStores() {
       <p className="relative mt-3 max-w-xl text-sm leading-6 text-slate-400">Consulta tus clientes, administra sus versiones y descarga sus catálogos con la configuración de cada tienda.</p>
     </div>
 
-    <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
-      {([{ key: "total", label: "Tiendas registradas", color: "text-slate-900" }, { key: "basic", label: "Versión Básico", color: "text-slate-600" }, { key: "pro", label: "Versión Pro", color: "text-blue-600" }, { key: "premium", label: "Versión Premium", color: "text-violet-600" }] as const).map((stat) => <div key={stat.key} className="rounded-2xl border border-slate-200 bg-white p-4 sm:p-5"><p className="text-xs font-medium text-slate-500">{stat.label}</p><p className={`mt-2 text-3xl font-bold tracking-tight ${stat.color}`}>{data?.stats[stat.key] ?? "—"}</p></div>)}
+    <div className="grid grid-cols-2 gap-3 xl:grid-cols-6">
+      {([{ key: "total", label: "Tiendas registradas", color: "text-slate-900" }, { key: "basic", label: "Versión Básico", color: "text-slate-600" }, { key: "pro", label: "Versión Pro", color: "text-blue-600" }, { key: "premium", label: "Versión Premium", color: "text-violet-600" }, { key: "business", label: "Versión Business", color: "text-amber-600" }, { key: "subscription", label: "Suscripción", color: "text-emerald-600" }] as const).map((stat) => <div key={stat.key} className="rounded-2xl border border-slate-200 bg-white p-4 sm:p-5"><p className="text-xs font-medium text-slate-500">{stat.label}</p><p className={`mt-2 text-3xl font-bold tracking-tight ${stat.color}`}>{data?.stats[stat.key] ?? "—"}</p></div>)}
     </div>
 
     <div className="rounded-2xl border border-slate-200 bg-white p-4 sm:p-5">
@@ -109,8 +110,8 @@ export function AdminStores() {
           <div className="mt-auto border-t border-slate-100 p-5">
             <label htmlFor={`plan-${store.id}`} className="mb-2 block text-xs font-semibold text-slate-500">Versión comprada</label>
             <div className="flex gap-2"><select id={`plan-${store.id}`} value={draft} disabled={!!saving} onChange={(event) => setSelectedPlans((current) => ({ ...current, [store.id]: event.target.value as PlanId }))} className={`${control} min-w-0 flex-1`}>{Object.values(PLANS).map((plan) => <option key={plan.id} value={plan.id}>{plan.name}</option>)}</select><button type="button" onClick={() => void savePlan(store)} disabled={!!saving || draft === store.lifetime_plan} className="inline-flex items-center gap-2 rounded-xl bg-blue-600 px-4 text-sm font-semibold text-white hover:bg-blue-700 disabled:cursor-not-allowed disabled:bg-slate-100 disabled:text-slate-400">{saving === store.id ? <Loader2 className="h-4 w-4 animate-spin" /> : <Check className="h-4 w-4" />}Guardar</button></div>
-            {draft !== store.lifetime_plan && <p className="mt-2 text-xs leading-5 text-amber-700">Se aplicarán los límites de {getPlan(draft).name}. Los productos se conservan.{store.subscriptionActive && " La suscripción seguirá activa."}</p>}
-            <div className="mt-4 grid grid-cols-2 gap-2">{catalog ? <a href={publicCatalogPath(catalog.public_slug || catalog.id)} target="_blank" rel="noopener noreferrer" className={action}>Ver tienda<ArrowUpRight className="h-4 w-4" /></a> : <button disabled className={action}>Sin enlace activo</button>}{whatsapp ? <a href={`https://wa.me/${whatsapp}`} target="_blank" rel="noopener noreferrer" className={`${action} !border-emerald-100 !text-emerald-700 hover:!bg-emerald-50`}><MessageCircle className="h-4 w-4" />WhatsApp</a> : <button disabled className={action}>Sin WhatsApp</button>}<button type="button" onClick={() => setPdfStore(store)} disabled={!store.catalogs.length} className={`${action} col-span-2`}><FileDown className="h-4 w-4" />Descargar PDF del cliente</button></div>
+            {draft !== store.lifetime_plan && <p className="mt-2 text-xs leading-5 text-amber-700">Se aplicarán los límites de {getPlan(draft).name}. Los productos se conservan.{store.subscriptionActive && draft !== "subscription" && " Los catálogos adicionales quedarán en modo lectura."}</p>}
+            <div className="mt-4 grid grid-cols-2 gap-2">{catalog ? <a href={publicCatalogPath(catalog.public_slug || catalog.id)} target="_blank" rel="noopener noreferrer" className={action}>Ver tienda<ArrowUpRight className="h-4 w-4" /></a> : <button disabled className={action}>Sin enlace activo</button>}{whatsapp ? <a href={`https://wa.me/${whatsapp}?text=${encodeURIComponent(subscriptionPromotionMessage(store.name))}`} target="_blank" rel="noopener noreferrer" className={`${action} !border-emerald-100 !text-emerald-700 hover:!bg-emerald-50`}><MessageCircle className="h-4 w-4" />WhatsApp</a> : <button disabled className={action}>Sin WhatsApp</button>}<button type="button" onClick={() => setPdfStore(store)} disabled={!store.catalogs.length} className={`${action} col-span-2`}><FileDown className="h-4 w-4" />Descargar PDF del cliente</button></div>
           </div>
         </article>;
       })}

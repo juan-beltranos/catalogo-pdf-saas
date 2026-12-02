@@ -335,7 +335,7 @@ export const ProductManager: React.FC<ProductManagerProps> = ({
     return Array.from(map.values()).sort((a, b) => a.localeCompare(b));
   }, [products]);
 
-  const handleAutoOrganizeByCategory = () => {
+  const handleAutoOrganizeByCategory = async () => {
     if (!products.length) return;
 
     const confirmed = window.confirm(
@@ -371,13 +371,19 @@ export const ProductManager: React.FC<ProductManagerProps> = ({
         return ao - bo;
       });
       for (const p of sorted) {
-        onUpdate(p.id, { order: orderIndex });
+        if (await onUpdate(p.id, { order: orderIndex }) === false) {
+          window.alert("No se pudo organizar todo el catálogo. Revisa el mensaje de sincronización.");
+          return;
+        }
         orderIndex++;
       }
     }
 
     for (const p of noCategory) {
-      onUpdate(p.id, { order: orderIndex });
+      if (await onUpdate(p.id, { order: orderIndex }) === false) {
+        window.alert("No se pudo organizar todo el catálogo. Revisa el mensaje de sincronización.");
+        return;
+      }
       orderIndex++;
     }
 
@@ -474,12 +480,15 @@ export const ProductManager: React.FC<ProductManagerProps> = ({
     setCurrentPage(nextPage);
   };
 
-  const persistOrder = (previousIds: string[], nextIds: string[]) => {
-    nextIds.forEach((id, index) => {
+  const persistOrder = async (previousIds: string[], nextIds: string[]) => {
+    for (const [index, id] of nextIds.entries()) {
       if (previousIds[index] !== id) {
-        void onUpdate(id, { order: index });
+        if (await onUpdate(id, { order: index }) === false) {
+          window.alert("No se pudo guardar el orden completo. Revisa el mensaje de sincronización.");
+          return;
+        }
       }
-    });
+    }
   };
 
   const handleDragEnd = (event: DragEndEvent) => {
@@ -684,7 +693,7 @@ export const ProductManager: React.FC<ProductManagerProps> = ({
         price: productData.price as number,
         audiencePrices: productData.audiencePrices,
         originalPrice: productData.originalPrice as number | undefined,
-        quantity: (productData.quantity as number) ?? 0,
+        quantity: productData.quantity,
         description: productData.description as string,
         image: productData.image as string,
         imageId: productData.imageId as string,
@@ -826,7 +835,7 @@ export const ProductManager: React.FC<ProductManagerProps> = ({
     );
 
     const quantity =
-      quantityRaw !== undefined ? Math.max(0, Math.trunc(toNum(quantityRaw))) : 0;
+      quantityRaw !== undefined ? Math.max(0, Math.trunc(toNum(quantityRaw))) : undefined;
 
     const image = firstUrl(
       getField(
@@ -1246,9 +1255,9 @@ export const ProductManager: React.FC<ProductManagerProps> = ({
       return an.localeCompare(bn, "es");
     });
 
-    sorted.forEach((it, idx) => {
+    for (const [idx, it] of sorted.entries()) {
       const name = (it.name ?? "").toString().trim();
-      if (!name) return;
+      if (!name) continue;
 
       const priceNum =
         typeof it.price === "number"
@@ -1276,13 +1285,13 @@ export const ProductManager: React.FC<ProductManagerProps> = ({
           ? crypto.randomUUID()
           : `${Date.now()}-${idx}`);
 
-      onAdd({
+      const saved = await onAdd({
         id,
         sku: (it.sku ?? "").toString().trim(),
         name,
         price: priceNum,
         originalPrice: normalizedOriginalPrice,
-        quantity: Number.isFinite(it.quantity as any) ? Number(it.quantity) : 0,
+        quantity: Number.isFinite(it.quantity as any) ? Number(it.quantity) : undefined,
         description: normalizeHtml(it.description),
         image: firstUrl(it.image),
         imageId: (it.imageId ?? "").toString().trim(),
@@ -1291,13 +1300,17 @@ export const ProductManager: React.FC<ProductManagerProps> = ({
         featured: !!it.featured,
         hidden: !!it.hidden,
       } as Product);
-    });
+      if (saved === false) {
+        window.alert(`No se pudo importar "${name}". La importación se detuvo; revisa el mensaje de sincronización.`);
+        return;
+      }
+    }
 
     if (importInputRef.current) importInputRef.current.value = "";
     setCurrentPage(totalPages);
   };
 
-  const handleRenameCategory = () => {
+  const handleRenameCategory = async () => {
     const oldName = (formData.category || "").trim();
     const newName = renameCategoryValue.trim();
 
@@ -1320,11 +1333,14 @@ export const ProductManager: React.FC<ProductManagerProps> = ({
       return;
     }
 
-    products.forEach((p) => {
+    for (const p of products) {
       if (hasCategory(p, oldName)) {
-        void onUpdate(p.id, categoryFields(getProductCategories(p).map((c) => c.toLowerCase() === oldName.toLowerCase() ? newName : c)));
+        if (await onUpdate(p.id, categoryFields(getProductCategories(p).map((c) => c.toLowerCase() === oldName.toLowerCase() ? newName : c))) === false) {
+          window.alert("No se pudo renombrar la categoría en todos los productos. Revisa el mensaje de sincronización.");
+          return;
+        }
       }
-    });
+    }
 
     setFormData((prev) => ({ ...prev, category: newName, categories: prev.categories.map((c) => c.toLowerCase() === oldName.toLowerCase() ? newName : c) }));
 
@@ -1336,7 +1352,7 @@ export const ProductManager: React.FC<ProductManagerProps> = ({
     setRenameCategoryValue("");
   };
 
-  const handleDeleteCurrentCategory = () => {
+  const handleDeleteCurrentCategory = async () => {
     const currentCategory = (formData.category || "").trim();
     if (!currentCategory) return;
 
@@ -1346,11 +1362,14 @@ export const ProductManager: React.FC<ProductManagerProps> = ({
 
     if (!confirmed) return;
 
-    products.forEach((p) => {
+    for (const p of products) {
       if (hasCategory(p, currentCategory)) {
-        void onUpdate(p.id, categoryFields(getProductCategories(p).filter((c) => c.toLowerCase() !== currentCategory.toLowerCase())));
+        if (await onUpdate(p.id, categoryFields(getProductCategories(p).filter((c) => c.toLowerCase() !== currentCategory.toLowerCase()))) === false) {
+          window.alert("No se pudo quitar la categoría de todos los productos. Revisa el mensaje de sincronización.");
+          return;
+        }
       }
-    });
+    }
 
     if (categoryFilter.trim().toLowerCase() === currentCategory.toLowerCase()) {
       setCategoryFilter("__ALL__");
@@ -2167,12 +2186,12 @@ export const ProductManager: React.FC<ProductManagerProps> = ({
                   </div>
                 </div>
 
-                <div className="space-y-3 rounded-xl border border-blue-100 bg-blue-50/30 p-4 md:col-span-2">
+                {(onSaveAudience || audiences.length > 0) && <div className="space-y-3 rounded-xl border border-blue-100 bg-blue-50/30 p-4 md:col-span-2">
                   <h3 className="text-sm font-semibold text-slate-800">Precios por público</h3>
                   <p className="text-xs text-slate-500">Deja vacío para usar el precio general. Borra el valor para quitar un precio personalizado.</p>
                   {audiences.map(a => <div key={a.id} className="flex flex-wrap items-center gap-2"><label htmlFor={'audience-' + a.id} className="min-w-0 flex-1 text-sm">{a.name}</label><input id={'audience-' + a.id} type="number" min={0} step="0.01" placeholder="Precio general" value={formData.audiencePrices[a.id] ?? ""} onChange={e => setFormData(prev => ({ ...prev, audiencePrices: { ...prev.audiencePrices, [a.id]: e.target.value } }))} className="w-40 rounded-xl border px-3 py-2 text-sm" /></div>)}
                   {onSaveAudience && <PriceAudienceManager audiences={audiences} onSave={onSaveAudience} />}
-                </div>
+                </div>}
 
                 <div className="space-y-2">
                   <label className="block text-sm font-semibold text-slate-700" htmlFor="previous-price">Precio anterior <span className="font-normal text-slate-400">· descuento opcional</span></label>

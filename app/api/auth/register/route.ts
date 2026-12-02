@@ -28,6 +28,7 @@ const tokenPlan = (token: string): PlanId | null => {
     ["basic", process.env.REGISTRATION_TOKEN_BASIC],
     ["pro", process.env.REGISTRATION_TOKEN_PRO],
     ["premium", process.env.REGISTRATION_TOKEN_PREMIUM],
+    ["business", process.env.REGISTRATION_TOKEN_BUSINESS],
   ];
   return entries.find(([, configured]) => configured?.trim() && configured.trim() === token)?.[0] ?? null;
 };
@@ -77,6 +78,14 @@ export async function POST(request: NextRequest) {
     }
 
     const admin = adminClient();
+    if (offer.id) {
+      const claim = await admin.rpc("claim_registration_token", { registration_token: token });
+      if (claim.error) throw claim.error;
+      const reserved = claim.data?.[0];
+      if (!reserved) return NextResponse.json({ error: "El enlace de compra expiró o agotó sus usos." }, { status: 403 });
+      offer.id = reserved.id;
+      offer.plan = reserved.plan;
+    }
 
     const { data, error } = await admin.auth.admin.createUser({
       email,
@@ -89,6 +98,10 @@ export async function POST(request: NextRequest) {
     });
 
     if (error) {
+      if (offer.id) {
+        const released = await admin.rpc("release_registration_token", { token_id: offer.id });
+        if (released.error) console.error("Could not release registration token usage", released.error);
+      }
       const duplicate = error.status === 422 || /already|registered|exists|duplicate/i.test(error.message);
       return NextResponse.json(
         { error: duplicate ? "Ya existe una cuenta registrada con este correo." : "No fue posible crear la cuenta." },
@@ -96,10 +109,6 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    if (offer.id) {
-      const usage = await admin.from("registration_tokens").update({ used_count: (await admin.from("registration_tokens").select("used_count").eq("id", offer.id).single()).data?.used_count + 1 || 1 }).eq("id", offer.id);
-      if (usage.error) console.error("Could not update registration token usage", usage.error);
-    }
     return NextResponse.json({ created: true, userId: data.user.id, plan: offer.plan }, { status: 201 });
   } catch (error) {
     console.error("Registration route failed", error);

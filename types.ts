@@ -54,6 +54,8 @@ export type ViewMode = 'editor' | 'preview';
 export type CatalogAudience = 'retail' | 'wholesale';
 
 export interface CatalogSummary {
+  logoUrl?: string;
+  brandColor?: string;
   publicSlug?: string;
   id: string;
   businessId: string;

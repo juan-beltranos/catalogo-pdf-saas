@@ -66,7 +66,7 @@ try {
   assert.ifError(product.error);
   const subscription = await db.from("subscriptions").insert({ business_id: businessId, status: "active", provider: "manual", current_period_start: new Date().toISOString(), current_period_end: new Date(Date.now() + 86400000).toISOString() }).select("*").single();
   assert.ifError(subscription.error);
-  for (const plan of ["pro", "premium", "basic"]) {
+  for (const plan of ["subscription", "business", "pro", "premium", "basic"]) {
     const saved = await request("/api/admin/stores", adminToken, "PATCH", { businessId, plan });
     assert.equal(saved.status, 200, JSON.stringify(saved.data));
     const readback = await db.from("businesses").select("plan,lifetime_plan").eq("id", businessId).single();
@@ -94,6 +94,7 @@ try {
   assert.equal(configuredPdf.data.products[0].price, 25000);
   assert.equal(configuredPdf.data.products[0].hidden, true);
   assert.equal(configuredPdf.data.products[0].description, "Descripción del catálogo");
+  assert.equal((await request("/api/admin/stores", adminToken, "PATCH", { businessId, plan: "subscription" })).status, 200);
   const bulk = await db.from("products").insert(Array.from({ length: 500 }, (_, index) => ({ business_id: businessId, name: `Pagination ${index}`, price: 100 })));
   assert.ifError(bulk.error);
   const largePdf = await request(`/api/admin/stores/${businessId}/catalog`, adminToken);

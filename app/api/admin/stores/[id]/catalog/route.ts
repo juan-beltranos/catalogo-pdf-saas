@@ -11,13 +11,13 @@ export async function GET(request: Request, context: { params: Promise<{ id: str
     const business = await db.from("businesses").select("*").eq("id", id).maybeSingle();
     if (business.error) throw business.error;
     if (!business.data) throw new AdminError("Tienda no encontrada.", 404);
-    let query = db.from("catalogs").select("id,name,is_primary,settings,template_id").eq("business_id", id);
+    let query = db.from("catalogs").select("id,name,is_primary,settings,template_id,store_data").eq("business_id", id);
     const catalogId = new URL(request.url).searchParams.get("catalogId");
     query = catalogId ? query.eq("id", catalogId) : query.eq("is_primary", true);
     const catalog = await query.maybeSingle();
     if (catalog.error) throw catalog.error;
     if (!catalog.data) throw new AdminError("Catálogo no encontrado.", 404);
-    const row = business.data;
+    const row = catalog.data.is_primary ? business.data : catalog.data.store_data;
     const edition = catalog.data;
     // Match the workspace: PDF layout and brand settings belong to the store.
     const storeInfo = { name: row.name, whatsapp: row.whatsapp,
@@ -38,7 +38,7 @@ export async function GET(request: Request, context: { params: Promise<{ id: str
         products.push({ id: product.id, name: product.name, sku: product.sku || "", price: Number(link.price_override ?? price),
           originalPrice: product.original_price == null ? undefined : Number(product.original_price),
           description: link.description_override ?? product.description ?? "", category: product.category, categories: product.categories,
-          image: product.image_url || "", order: link.sort_order, featured: product.featured,
+          image: product.image_url || "", order: product.sort_order, featured: product.featured,
           hidden: link.hidden_override ?? product.hidden, quantity: product.quantity });
       }
       if ((links.data?.length || 0) < 500) break;

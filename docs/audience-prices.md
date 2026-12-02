@@ -2,9 +2,9 @@
 
 Aplica `supabase/migrations/20261201121908_audience_prices.sql` y luego `supabase/migrations/20261201123810_catalog_public_slugs.sql` antes de desplegar el cliente. Las migraciones son aditivas: mantienen los precios generales y los datos mayoristas anteriores. El formulario utiliza precios por público y ya no muestra el campo independiente de precio mayorista. No se han aplicado automáticamente al servidor remoto.
 
-En el formulario de creación o edición de un producto, abre **Precios por público → Públicos y precios personalizados** para crear, renombrar o eliminar públicos. Esta gestión está disponible exclusivamente dentro del formulario, junto con las categorías y los demás datos del producto. No hay un límite de públicos. Cada público tiene un identificador estable; renombrarlo conserva sus precios y enlaces. Eliminarlo elimina sus precios de todos los productos del negocio en una transacción.
+En el formulario de creación o edición de un producto, abre **Precios por público → Públicos y precios personalizados** para crear, renombrar o eliminar públicos. Esta gestión está disponible exclusivamente dentro del formulario, junto con las categorías y los demás datos del producto. No hay un límite de públicos. Cada público tiene un identificador estable; renombrarlo conserva sus precios y enlaces. Eliminarlo elimina sus precios de todos los productos del catálogo seleccionado en una transacción.
 
-El formulario muestra un campo por público. Un valor vacío usa el precio general; cero es un precio personalizado válido. Vaciar un campo y guardar elimina ese precio. Los precios pertenecen al producto compartido, incluso cuando se editan desde un catálogo secundario.
+El formulario muestra un campo por público. Un valor vacío usa el precio general; cero es un precio personalizado válido. Vaciar un campo y guardar elimina ese precio. Los precios pertenecen al producto del catálogo seleccionado. En Suscripción, cada catálogo tiene productos y públicos independientes; editar o eliminar un público no altera los catálogos hermanos.
 
 ## PDF y catálogo digital
 
@@ -39,3 +39,5 @@ Se mantienen las condiciones de acceso a Excel del plan existente.
 La demo `/demo` permite probar gestión de públicos, precios, Excel y PDF con datos temporales de la pestaña.
 
 `npm run test:public-catalog` verifica las URLs y los metadatos para compartir, además de ejecutar la migración de enlaces en PostgreSQL aislado. Cubre nombres con tildes, catálogos existentes, colisiones con catálogos de otras cuentas que no son visibles bajo RLS, ediciones y cambios del nombre de la tienda.
+
+El acceso al módulo requiere Business o Suscripción. Aplicar todas las migraciones posteriores en orden; consulta [el modelo vigente](subscription-catalogs.md), que incluye las restricciones de lectura directa y el uso de la clave privada del servidor para los enlaces digitales.

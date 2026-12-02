@@ -1,44 +1,29 @@
-import assert from "node:assert/strict";
-import { getEffectiveEntitlements, hasSubscriptionAccess } from "../lib/entitlements.ts";
-
-const future = "2099-01-01T00:00:00.000Z";
-const past = "2020-01-01T00:00:00.000Z";
-
-const permanent = getEffectiveEntitlements("pro", null);
-assert.equal(permanent.lifetimePlan, "pro");
-assert.equal(permanent.canCustomizeBrand, true);
-assert.equal(permanent.canCreateMultipleCatalogs, false);
-
-const subscribed = getEffectiveEntitlements("basic", { status: "active", currentPeriodEnd: future });
-assert.equal(subscribed.lifetimePlan, "basic");
-assert.equal(subscribed.canCreateMultipleCatalogs, true);
-assert.equal(subscribed.maxProducts, null);
-assert.equal(subscribed.maxCategories, null);
-assert.equal(subscribed.canCustomizeBrand, true);
-assert.equal(subscribed.canImportExcel, true);
-assert.equal(subscribed.canUsePremiumProductTools, true);
-assert.equal(subscribed.canUseAdvancedLayouts, true);
-
-const subscribedWithRestrictiveOverrides = getEffectiveEntitlements("pro", { status: "active", currentPeriodEnd: future }, [
-  { featureKey: "maxProducts", limitValue: 200 },
-  { featureKey: "maxCategories", limitValue: 10 },
-  { featureKey: "canImportExcel", enabled: false },
-  { featureKey: "canUseAdvancedLayouts", enabled: false },
-]);
-assert.equal(subscribedWithRestrictiveOverrides.maxProducts, null);
-assert.equal(subscribedWithRestrictiveOverrides.maxCategories, null);
-assert.equal(subscribedWithRestrictiveOverrides.canImportExcel, true);
-assert.equal(subscribedWithRestrictiveOverrides.canUseAdvancedLayouts, true);
-
-assert.equal(hasSubscriptionAccess({ status: "canceled", currentPeriodEnd: future }), true);
-assert.equal(hasSubscriptionAccess({ status: "expired", currentPeriodEnd: future }), false);
-assert.equal(hasSubscriptionAccess({ status: "active", currentPeriodEnd: past }), false);
-
-const overridden = getEffectiveEntitlements("basic", null, [
-  { featureKey: "canDuplicateCatalogs", enabled: true },
-  { featureKey: "maxProducts", limitValue: 75 },
-]);
-assert.equal(overridden.canDuplicateCatalogs, true);
-assert.equal(overridden.maxProducts, 75);
-
-console.log("Entitlements: 10 assertions passed.");
+﻿import assert from "node:assert/strict";
+import { getEffectiveEntitlements } from "../lib/entitlements.ts";
+import { PLANS, isPlanId } from "../lib/plans.ts";
+for (const plan of ["basic", "pro", "premium", "business", "subscription"]) {
+  assert.equal(isPlanId(plan), true);
+  const access = getEffectiveEntitlements(plan);
+  assert.equal(access.maxProducts, PLANS[plan].products);
+  assert.equal(access.maxCategories, PLANS[plan].categories);
+  assert.equal(access.canCustomizeBrand, PLANS[plan].customization);
+  assert.equal(access.canImportExcel, PLANS[plan].excel);
+  assert.equal(access.canUsePremiumProductTools, PLANS[plan].premiumProductTools);
+  assert.equal(access.canUseAdvancedLayouts, PLANS[plan].advancedLayouts);
+  for (const feature of ["subscriptionActive", "canCreateMultipleCatalogs", "canDuplicateCatalogs"]) {
+    assert.equal(access[feature], plan === "subscription");
+  }
+  const overridden = getEffectiveEntitlements(plan, { status: "active", currentPeriodEnd: "2099-01-01" }, [
+    { featureKey: "canUseAudiencePrices", enabled: true },
+    { featureKey: "canCreateMultipleCatalogs", enabled: true },
+    { featureKey: "canDuplicateCatalogs", enabled: true },
+  ]);
+  assert.equal(access.canUseAudiencePrices, plan === "business" || plan === "subscription");
+  assert.equal(overridden.canUseAudiencePrices, plan === "business" || plan === "subscription");
+  assert.equal(overridden.canCreateMultipleCatalogs, plan === "subscription");
+  assert.equal(overridden.canDuplicateCatalogs, plan === "subscription");
+}
+assert.equal(isPlanId("invalid"), false);
+assert.equal(getEffectiveEntitlements("invalid").lifetimePlan, "basic");
+assert.equal(getEffectiveEntitlements("basic", null, [{ featureKey: "maxProducts", limitValue: 75 }]).maxProducts, 75);
+console.log("Entitlements: five versions, existing features and subscription-only permissions passed.");

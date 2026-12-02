@@ -21,20 +21,22 @@ for (const load of [loadLibraryRows, loadCatalogRows]) {
         const library = load === loadLibraryRows;
         assert.equal(url.pathname, library ? "/rest/v1/products" : "/rest/v1/catalog_products");
         assert.equal(url.searchParams.get(library ? "business_id" : "catalog_id"), "eq.owner");
+        if (library) assert.equal(url.searchParams.get("catalog_id"), "eq.selected");
         assert.equal(url.searchParams.get("order"), library ? "sort_order.asc,id.asc" : "sort_order.asc,product_id.asc");
         if (!library) assert.equal(url.searchParams.get("included"), "eq.true");
         if (from === failAt) return new Response(JSON.stringify({ message: "Page unavailable", code: "42501" }), { status: 403 });
         return new Response(JSON.stringify(source.slice(from, from + Math.min(limit, 1000))), { status: 200 });
       } },
     });
-    assert.deepEqual(await load(db, "owner"), source, `Must load all ${total} rows`);
+    const run = () => load === loadLibraryRows ? loadLibraryRows(db, "owner", "selected") : loadCatalogRows(db, "owner");
+    assert.deepEqual(await run(), source, `Must load all ${total} rows`);
     assert.equal(offsets.length, Math.floor(total / 500) + 1);
     assert.equal(new Set(offsets).size, offsets.length);
     // Reloads must keep the same products, including everything beyond 1000.
-    assert.deepEqual(await load(db, "owner"), source);
+    assert.deepEqual(await run(), source);
     if (total > 1000) {
       failAt = 1000;
-      await assert.rejects(load(db, "owner"), { message: "Page unavailable" });
+      await assert.rejects(run(), { message: "Page unavailable" });
     }
   }
 }

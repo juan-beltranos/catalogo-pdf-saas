@@ -18,9 +18,12 @@ async function loadAllRows<T>(page: (from: number, to: number) => PromiseLike<{
   }
 }
 
-export function loadLibraryRows(db: SupabaseClient, businessId: string) {
-  return loadAllRows((from, to) => db.from("products").select("*")
-    .eq("business_id", businessId).order("sort_order").order("id").range(from, to));
+export function loadLibraryRows(db: SupabaseClient, businessId: string, catalogId: string) {
+  return loadAllRows((from, to) => {
+    let query = db.from("products").select("*").eq("business_id", businessId);
+    query = query.eq("catalog_id", catalogId);
+    return query.order("sort_order").order("id").range(from, to);
+  });
 }
 
 export function loadCatalogRows(db: SupabaseClient, catalogId: string) {

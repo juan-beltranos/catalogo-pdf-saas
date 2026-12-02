@@ -11,7 +11,7 @@
     "test:categories": "tsx scripts/test-product-categories.ts",
     "test:audiences": "tsx scripts/test-audience-prices.ts",
     "test:audiences:db": "node scripts/test-audience-prices-db.mjs",
-    "test:public-catalog": "tsx scripts/test-public-catalog.ts && node scripts/test-public-catalog-db.mjs",
+    "test:public-catalog": "tsx scripts/test-public-catalog.ts && tsx scripts/test-public-products.ts && node scripts/test-public-catalog-db.mjs",
     "test:pagination": "tsx scripts/test-catalog-pagination.ts",
     "configure:r2-cors": "node scripts/configure-r2-cors.mjs",
     "test:crud": "node scripts/test-products-crud.mjs",
@@ -19,6 +19,7 @@
     "test:admin": "node scripts/test-admin-stores.mjs",
     "test:integration": "node scripts/test-integration.mjs",
     "test:subscription": "node scripts/test-subscription-lifecycle.mjs",
+    "test:catalogs": "node scripts/test-independent-catalogs.mjs",
     "test:entitlements": "tsx scripts/test-entitlements.mjs"
   },
   "dependencies": {

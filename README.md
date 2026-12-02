@@ -15,7 +15,7 @@ Aplicación Next.js para administrar productos y generar catálogos PDF. Supabas
 
 1. Instala dependencias con `npm install`.
 2. Copia `.env.example` como `.env.local` y completa sus valores. Los nombres antiguos `VITE_PUBLIC_SUPABASE_URL` y `VITE_PUBLIC_SUPABASE_ANON_KEY` siguen siendo compatibles.
-3. Aplica la migración `supabase/migrations/20260825000000_catalog_schema.sql` desde Supabase SQL Editor o CLI.
+3. Aplica las migraciones de `supabase/migrations/` en orden desde Supabase SQL Editor o CLI.
 4. Conecta un dominio personalizado público al bucket R2.
 5. Define `APP_ORIGIN` con el dominio de producción y ejecuta `npm run configure:r2-cors`. Esto habilita las cargas directas desde producción y localhost.
 6. Configura en Supabase Auth las URLs permitidas para desarrollo y producción. En **Authentication > URL Configuration**, usa tu dominio real como **Site URL** y agrega en **Redirect URLs** `https://tu-dominio.com/*` y `http://localhost:3000/*`.
@@ -24,7 +24,7 @@ Aplicación Next.js para administrar productos y generar catálogos PDF. Supabas
 
 ## Planes y registro
 
-El registro solo se habilita al abrir un enlace con un token válido. El servidor consulta `public.registration_tokens` y asigna la versión permanente comprada en `app_metadata`. El token no controla la suscripción. El navegador no puede elegir ni modificar el plan. Básico admite 20 productos y una categoría, Pro admite 200 productos y 10 categorías, y Premium no tiene límites. Las migraciones refuerzan estos límites directamente en PostgreSQL.
+El registro solo se habilita al abrir un enlace con un token válido. El servidor consulta `public.registration_tokens` y asigna la versión permanente comprada en `app_metadata`. El token no controla la suscripción. El navegador no puede elegir ni modificar el plan. Básico admite 20 productos y una categoría, Pro admite 200 productos y 10 categorías, y Premium no tiene límites. Business incluye Premium y agrega públicos con precios personalizados; Suscripción incluye todas las funciones y catálogos ilimitados e independientes. Las migraciones refuerzan estos límites directamente en PostgreSQL.
 
 Ejemplo de token administrable desde la base de datos:
 
@@ -35,9 +35,9 @@ values
   ('TOKEN-SEGURO-DE-VENTA-001', 'Licencia Pro', 'pro');
 ```
 
-Puedes cambiar `plan`, `enabled`, `expires_at` o `max_uses` directamente desde el Table Editor. La suscripción se administra por separado en `public.subscriptions`. Mientras está activa concede todas las funciones, productos, categorías, imágenes y catálogos ilimitados. Cuando vence, la cuenta vuelve automáticamente a la versión permanente comprada. Los tres tokens antiguos de variables de entorno siguen funcionando temporalmente como compatibilidad.
+Puedes cambiar `enabled`, `expires_at` o `max_uses` de los tokens de registro desde el Table Editor. Para asignar Basic, Pro, Premium, Business o Suscripción a una cuenta existente, utiliza Super Admin. `businesses.plan` y `lifetime_plan` permanecen sincronizados; los usuarios normales no pueden modificarlos.
 
-Para cambiar el plan de un cliente después de la compra, edita `lifetime_plan` (o la columna compatible `plan`) en su fila de `public.businesses` desde el Table Editor de Supabase. Los valores válidos son `basic`, `pro` y `premium`; la migración mantiene ambas columnas sincronizadas. El cambio se refleja cuando el cliente recarga la aplicación y una sesión normal no puede modificar esos campos.
+Consulta [el modelo de catálogos independientes](docs/subscription-catalogs.md) para la migración, permisos y verificación. La tabla `subscriptions` conserva el historial anterior y ya no habilita funciones.
 
 ## Producción
 
@@ -52,49 +52,3 @@ Si el bucket todavía no tiene CORS aplicado, la aplicación utiliza temporalmen
 ## Migración desde la versión local
 
 Si una cuenta aún no tiene productos, la primera sesión importa los datos existentes de `localStorage` e IndexedDB, sube las imágenes a R2 y guarda los registros en Supabase. La copia local se conserva como respaldo.
-# catalogo-pdf-saas
-
-## Licencias permanentes y suscripcion
-
-`lifetime_plan` representa la compra permanente (`basic`, `pro` o `premium`). La
-suscripcion mensual vive por separado en `public.subscriptions`: suma modulos,
-pero nunca reemplaza ni reduce la licencia. `license_edition` conserva la edicion
-comercial adquirida y `account_feature_overrides` permite excepciones de soporte.
-
-Mientras no exista una pasarela de pago, la suscripcion se administra solamente
-desde el SQL Editor de Supabase con privilegios administrativos:
-
-```sql
-insert into public.subscriptions (business_id, status, current_period_start, current_period_end)
-values ('BUSINESS_UUID', 'active', now(), now() + interval '1 month')
-on conflict (business_id) do update set
-  status = 'active', current_period_start = now(),
-  current_period_end = now() + interval '1 month',
-  cancel_at_period_end = false, canceled_at = null;
-```
-
-Para cancelar al final del periodo, establece `cancel_at_period_end = true` y
-conserva `current_period_end`. Al expirar, los catalogos adicionales permanecen
-guardados en modo lectura. Una pasarela futura debe actualizar esta tabla desde
-un Route Handler que valide la firma del webhook y use `SUPABASE_SERVICE_ROLE_KEY`.
-
-La migracion `20260827010000_licenses_subscriptions_catalog_library.sql` crea un
-catalogo principal para cada negocio existente y relaciona sus productos sin
-duplicarlos. Las cuentas nuevas reciben `lifetime_plan` desde el mismo token de
-registro que asigna la licencia permanente.
-
-### API de suscripciones
-
-`POST /api/subscriptions` busca la cuenta por `email`. Sin `action`, activa 30
-dias. `purchaseId` es opcional y permite relacionar la operacion con una compra:
-
-```json
-{
-  "email": "cliente@ejemplo.com",
-  "purchaseId": "COMPRA-123"
-}
-```
-
-El request debe incluir `x-subscription-admin-token` con el valor privado de
-`SUBSCRIPTION_ADMIN_TOKEN`. Las acciones opcionales son `activate`, `cancel`,
-`expire` y `grant_grace`. Nunca envies este token desde el navegador.

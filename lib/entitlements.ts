@@ -1,13 +1,5 @@
 import { getPlan, type PlanId } from "./plans.ts";
 
-export type SubscriptionStatus = "none" | "trialing" | "active" | "past_due" | "canceled" | "expired";
-
-export interface SubscriptionSnapshot {
-  status?: SubscriptionStatus | null;
-  currentPeriodEnd?: string | null;
-  gracePeriodEndsAt?: string | null;
-}
-
 export interface FeatureOverride {
   featureKey: keyof Entitlements;
   enabled?: boolean | null;
@@ -18,6 +10,7 @@ export interface FeatureOverride {
 export interface Entitlements {
   lifetimePlan: PlanId;
   subscriptionActive: boolean;
+  canUseAudiencePrices: boolean;
   maxProducts: number | null;
   maxCategories: number | null;
   maxImages: number | null;
@@ -28,12 +21,7 @@ export interface Entitlements {
   canUseAdvancedLayouts: boolean;
   canCreateMultipleCatalogs: boolean;
   maxCatalogs: number | null;
-  canUseProductLibrary: boolean;
   canDuplicateCatalogs: boolean;
-  canSavePdfHistory: boolean;
-  maxStoredPdfs: number | null;
-  canUseReusableTemplates: boolean;
-  canUseBatchTools: boolean;
 }
 
 const isFuture = (value?: string | null, now = new Date()) => {
@@ -42,25 +30,18 @@ const isFuture = (value?: string | null, now = new Date()) => {
   return Number.isFinite(time) && time > now.getTime();
 };
 
-export const hasSubscriptionAccess = (subscription?: SubscriptionSnapshot | null, now = new Date()) => {
-  if (!subscription) return false;
-  if (["trialing", "active", "past_due", "canceled"].includes(subscription.status || "")) {
-    return !subscription.currentPeriodEnd || isFuture(subscription.currentPeriodEnd, now);
-  }
-  return isFuture(subscription.gracePeriodEndsAt, now);
-};
-
 export const getEffectiveEntitlements = (
   lifetimePlan: unknown,
-  subscription?: SubscriptionSnapshot | null,
+  _legacySubscription?: unknown,
   overrides: FeatureOverride[] = [],
   now = new Date(),
 ): Entitlements => {
   const plan = getPlan(lifetimePlan);
-  const subscribed = hasSubscriptionAccess(subscription, now);
+  const subscribed = plan.id === "subscription";
   const result: Entitlements = {
     lifetimePlan: plan.id,
     subscriptionActive: subscribed,
+    canUseAudiencePrices: subscribed || plan.id === "business",
     maxProducts: subscribed ? null : plan.products,
     maxCategories: subscribed ? null : plan.categories,
     maxImages: subscribed ? null : plan.images,
@@ -71,21 +52,17 @@ export const getEffectiveEntitlements = (
     canUseAdvancedLayouts: subscribed || plan.advancedLayouts,
     canCreateMultipleCatalogs: subscribed,
     maxCatalogs: subscribed ? null : 1,
-    canUseProductLibrary: subscribed,
     canDuplicateCatalogs: subscribed,
-    canSavePdfHistory: subscribed,
-    maxStoredPdfs: subscribed ? 100 : 0,
-    canUseReusableTemplates: subscribed,
-    canUseBatchTools: subscribed,
   };
 
-  // Subscription is the highest access tier. Permanent-plan limits and account
-  // overrides must never reduce it; they apply again automatically on expiry.
+  // The assigned Subscription version enables all features. Historical
+  // subscription periods no longer participate in authorization.
   if (subscribed) return result;
 
   for (const override of overrides) {
     if (override.expiresAt && !isFuture(override.expiresAt, now)) continue;
     const key = override.featureKey;
+    if (["subscriptionActive", "canUseAudiencePrices", "canCreateMultipleCatalogs", "canDuplicateCatalogs", "canUseProductLibrary", "maxCatalogs"].includes(key)) continue;
     if (!(key in result)) continue;
     if (typeof result[key] === "boolean" && override.enabled !== null && override.enabled !== undefined) {
       (result[key] as boolean) = override.enabled;

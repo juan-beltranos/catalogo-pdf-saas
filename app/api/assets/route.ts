@@ -1,4 +1,4 @@
-import { DeleteObjectCommand, DeleteObjectsCommand, GetObjectCommand, ListObjectsV2Command, PutObjectCommand, S3Client } from "@aws-sdk/client-s3";
+import { DeleteObjectCommand, DeleteObjectsCommand, GetObjectCommand, PutObjectCommand, S3Client } from "@aws-sdk/client-s3";
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 import { createClient } from "@supabase/supabase-js";
 import { NextRequest, NextResponse } from "next/server";
@@ -29,6 +29,32 @@ async function authenticatedUser(request: NextRequest) {
   return error ? null : data.user;
 }
 
+// Duplicated and migrated catalogs can reference the same immutable object.
+// Only remove an object after every catalog has released it.
+async function referencedAssetKeys(userId: string): Promise<Set<string>> {
+  const db = createClient(required("NEXT_PUBLIC_SUPABASE_URL"), required("SUPABASE_SERVICE_ROLE_KEY"), { auth: { persistSession: false } });
+  const business = await db.from("businesses").select("id,logo_key,header_image_key,cover_image_key").eq("owner_id", userId).maybeSingle();
+  if (business.error) throw business.error;
+  const keys = new Set<string>();
+  const collect = (row: Record<string, unknown>) => {
+    for (const field of ["image_key", "logo_key", "header_image_key", "cover_image_key"]) {
+      if (typeof row[field] === "string") keys.add(row[field] as string);
+    }
+  };
+  if (!business.data) return keys;
+  collect(business.data);
+  for (const table of ["products", "catalogs"] as const) {
+    for (let offset = 0; ; offset += 500) {
+      const rows = await db.from(table).select(table === "products" ? "id,image_key" : "id,store_data")
+        .eq("business_id", business.data.id).order("id").range(offset, offset + 499);
+      if (rows.error) throw rows.error;
+      for (const row of (rows.data || []) as unknown as Record<string, unknown>[]) collect(table === "products" ? row : row.store_data as Record<string, unknown>);
+      if ((rows.data?.length || 0) < 500) break;
+    }
+  }
+  return keys;
+}
+
 export async function POST(request: NextRequest) {
   try {
     const user = await authenticatedUser(request);
@@ -49,23 +75,7 @@ export async function POST(request: NextRequest) {
     }
 
     if (body.action === "delete-product-images") {
-      const client = r2();
-      const prefix = `${user.id}/product/`;
-      let continuationToken: string | undefined;
-      let count = 0;
-      do {
-        const listed = await client.send(new ListObjectsV2Command({
-          Bucket: bucket, Prefix: prefix, ContinuationToken: continuationToken,
-        }));
-        const objects = (listed.Contents || []).flatMap((object) => object.Key ? [{ Key: object.Key }] : []);
-        if (objects.length) {
-          const deleted = await client.send(new DeleteObjectsCommand({ Bucket: bucket, Delete: { Objects: objects, Quiet: true } }));
-          if (deleted.Errors?.length) throw new Error(`R2 no pudo borrar ${deleted.Errors.length} archivo(s).`);
-          count += objects.length;
-        }
-        continuationToken = listed.IsTruncated ? listed.NextContinuationToken : undefined;
-      } while (continuationToken);
-      return NextResponse.json({ deleted: true, count });
+      return NextResponse.json({ error: "Indica las imágenes del catálogo que deseas limpiar." }, { status: 410 });
     }
 
     if (body.action === "delete-many") {
@@ -78,7 +88,8 @@ export async function POST(request: NextRequest) {
       }
       // Migrated products may carry an old IndexedDB/Cloudinary id in
       // image_key. Skip those legacy ids while keeping the R2 boundary strict.
-      const validatedKeys = (keys as string[]).filter((key) => key.startsWith(`${user.id}/`));
+      const referenced = await referencedAssetKeys(user.id);
+      const validatedKeys = (keys as string[]).filter((key) => key.startsWith(`${user.id}/`) && !referenced.has(key));
       if (!validatedKeys.length) return NextResponse.json({ deleted: true, count: keys.length, skipped: keys.length });
       const result = await r2().send(new DeleteObjectsCommand({
         Bucket: bucket,
@@ -93,6 +104,7 @@ export async function POST(request: NextRequest) {
 
     if (body.action === "delete") {
       if (typeof body.key !== "string" || !body.key.startsWith(`${user.id}/`)) return NextResponse.json({ error: "Operación no autorizada" }, { status: 403 });
+      if ((await referencedAssetKeys(user.id)).has(body.key)) return NextResponse.json({ deleted: true, retained: true });
       await r2().send(new DeleteObjectCommand({ Bucket: bucket, Key: body.key }));
       return NextResponse.json({ deleted: true });
     }

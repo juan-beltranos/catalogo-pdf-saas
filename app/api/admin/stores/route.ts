@@ -1,6 +1,5 @@
 import { requireStoreAdmin, adminFailure, adminJson, AdminError } from "../../../../lib/admin-server";
 import { isPlanId } from "../../../../lib/plans";
-import { hasSubscriptionAccess } from "../../../../lib/entitlements";
 import { isWaCountryCode } from "../../../../helper/social";
 
 export const runtime = "nodejs";
@@ -14,13 +13,13 @@ export async function GET(request: Request) {
     const plan = params.get("plan");
     const country = params.get("country");
     if (country && !isWaCountryCode(country)) throw new AdminError("Selecciona un país válido.", 400);
-    let query = db.from("businesses").select("id,owner_id,name,whatsapp,whatsapp_country_code,logo_url,facebook,instagram,additional_info,lifetime_plan,created_at,products(count),catalogs(id,name,is_primary,status,public_slug),subscriptions(status,current_period_end,grace_period_ends_at)", { count: "exact" });
+    let query = db.from("businesses").select("id,owner_id,name,whatsapp,whatsapp_country_code,logo_url,facebook,instagram,additional_info,lifetime_plan,created_at,products(count),catalogs(id,name,is_primary,status,public_slug)", { count: "exact" });
     if (search) query = query.or(`name.ilike.%${search}%,whatsapp.ilike.%${search}%`);
     if (isPlanId(plan)) query = query.eq("lifetime_plan", plan);
     if (country) query = query.eq("whatsapp_country_code", country);
     const [result, ...counts] = await Promise.all([
       query.order("created_at", { ascending: false }).order("id").range((page - 1) * 12, page * 12 - 1),
-      ...[null, "basic", "pro", "premium"].map((id) => {
+      ...[null, "basic", "pro", "premium", "business", "subscription"].map((id) => {
         const count = db.from("businesses").select("id", { count: "exact", head: true });
         return id ? count.eq("lifetime_plan", id) : count;
       }),
@@ -29,11 +28,10 @@ export async function GET(request: Request) {
     const stores = await Promise.all((result.data || []).map(async (row) => {
       const owner = await db.auth.admin.getUserById(row.owner_id);
       if (owner.error) throw owner.error;
-      const subscription = Array.isArray(row.subscriptions) ? row.subscriptions[0] : row.subscriptions;
       return { ...row, email: owner.data.user.email || "", productCount: row.products?.[0]?.count || 0,
-        subscriptionActive: hasSubscriptionAccess(subscription ? { status: subscription.status as any, currentPeriodEnd: subscription.current_period_end, gracePeriodEndsAt: subscription.grace_period_ends_at } : null) };
+        subscriptionActive: row.lifetime_plan === "subscription" };
     }));
-    return adminJson({ stores, total: result.count || 0, page, stats: { total: counts[0].count || 0, basic: counts[1].count || 0, pro: counts[2].count || 0, premium: counts[3].count || 0 } });
+    return adminJson({ stores, total: result.count || 0, page, stats: { total: counts[0].count || 0, basic: counts[1].count || 0, pro: counts[2].count || 0, premium: counts[3].count || 0, business: counts[4].count || 0, subscription: counts[5].count || 0 } });
   } catch (error) { return adminFailure(error); }
 }
 
