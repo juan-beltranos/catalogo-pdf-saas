@@ -1026,6 +1026,8 @@ export const ExportButton: React.FC<ExportButtonProps> = ({
                 img.parentElement.style.backgroundSize = img.dataset.headerBanner === "true" ? "cover" : "contain";
                 img.parentElement.style.backgroundPosition = "center";
                 img.parentElement.style.backgroundRepeat = "no-repeat";
+                // El fondo reemplaza a la imagen también durante onclone.
+                img.dataset.pdfSkipBaseImage = "true";
                 img.style.opacity = "0";
               }
               return;
@@ -1050,6 +1052,7 @@ export const ExportButton: React.FC<ExportButtonProps> = ({
                 img.parentElement.style.backgroundSize = "cover";
                 img.parentElement.style.backgroundPosition = "center";
                 img.parentElement.style.backgroundRepeat = "no-repeat";
+                img.dataset.pdfSkipBaseImage = "true";
                 img.style.opacity = "0";
               }
 
@@ -1058,6 +1061,7 @@ export const ExportButton: React.FC<ExportButtonProps> = ({
                 img.parentElement.style.backgroundSize = "contain";
                 img.parentElement.style.backgroundPosition = "center";
                 img.parentElement.style.backgroundRepeat = "no-repeat";
+                img.dataset.pdfSkipBaseImage = "true";
                 img.style.opacity = "0";
               }
 

@@ -57,10 +57,12 @@ export function DigitalCatalog({ catalogName, storeInfo, products, audienceName 
     const phone = normalizeWaNumber(storeInfo.whatsapp || "", storeInfo.whatsappCountryCode);
     if (!phone || !items.length) return;
     const storeName = storeInfo.name?.trim() || catalogName;
-    const productLines = items.flatMap(({ product, qty }, index) => [
-      `${index + 1}. *${product.name}*`,
-      `   Cantidad: ${qty}${showPrices ? ` · ${formatCurrency(product.price * qty, currency)}` : ""}`,
-    ]);
+    const productLines = items.map(({ product, qty }, index) =>
+      `${index + 1}. *${product.name.replace(/\s+/g, " ").trim()}*` +
+      (showPrices ? ` · Precio: ${formatCurrency(product.price, currency)}` : "") +
+      ` · Cantidad: ${qty}` +
+      (showPrices ? ` · Subtotal: ${formatCurrency(product.price * qty, currency)}` : ""),
+    );
     const customerLines = [
       customerName.trim() ? `Nombre: ${customerName.trim()}` : "",
       customerAddress.trim() ? `Entrega: ${customerAddress.trim()}` : "",
