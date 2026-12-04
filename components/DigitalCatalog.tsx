@@ -1,20 +1,27 @@
 "use client";
 import { getProductCategories, hasCategory } from "../helper/productCategories";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import DOMPurify from "dompurify";
 import { ArrowLeft, ArrowRight, Facebook, Grid2X2, Instagram, List, MapPin, MessageCircle, Minus, Plus, Search, Share2, ShoppingCart, X } from "lucide-react";
 import type { Product, StoreInfo } from "../types";
 import { formatCurrency } from "../constants";
-import { facebookUrl, getCurrencyForWaCountry, instagramUrl, normalizeWaNumber, type CatalogCurrency } from "../helper/social";
+import { facebookUrl, getCurrencyForWaCountry, getWaCountry, instagramUrl, normalizeWaNumber, type CatalogCurrency } from "../helper/social";
 import { ProductThumb } from "./ProductThumb";
 
-export function DigitalCatalog({ catalogName, storeInfo, products, audienceName }: { catalogName: string; storeInfo: StoreInfo; products: Product[]; audienceName?: string }) {
-  const [cart, setCart] = useState<Record<string, number>>({});
-  const [cartOpen, setCartOpen] = useState(false);
+export function DigitalCatalog({ catalogName, storeInfo, products, audienceName, catalogId, audienceId, ordersEnabled = false, orderSource = "digital", initialProductId }: { catalogName: string; storeInfo: StoreInfo; products: Product[]; audienceName?: string; catalogId?: string; audienceId?: string; ordersEnabled?: boolean; orderSource?: "pdf" | "digital"; initialProductId?: string }) {
+  const initialProduct = products.find(product => product.id === initialProductId && product.quantity !== 0);
+  const [cart, setCart] = useState<Record<string, number>>(() => initialProduct ? { [initialProduct.id]: 1 } : {});
+  const [cartOpen, setCartOpen] = useState(!!initialProduct);
   const [selectedProduct, setSelectedProduct] = useState<Product | null>(null);
   const [detailQuantity, setDetailQuantity] = useState(1);
   const [customerName, setCustomerName] = useState("");
+  const [customerPhone, setCustomerPhone] = useState("");
+  const [checkoutError, setCheckoutError] = useState("");
+  const [savingOrder, setSavingOrder] = useState(false);
+  const [submitted, setSubmitted] = useState<{ reference: string; whatsappUrl: string } | null>(null);
+  const submitting = useRef(false);
+  const attempt = useRef<{ fingerprint: string; id: string } | null>(null);
   const [customerAddress, setCustomerAddress] = useState("");
   const [customerNotes, setCustomerNotes] = useState("");
   const [search, setSearch] = useState("");
@@ -41,21 +48,53 @@ export function DigitalCatalog({ catalogName, storeInfo, products, audienceName 
   const total = items.reduce((sum, item) => sum + item.product.price * item.qty, 0);
   const count = items.reduce((sum, item) => sum + item.qty, 0);
 
-  const adjust = (id: string, delta: number) => setCart((current) => {
-    const next = { ...current }, quantity = (next[id] || 0) + delta;
-    const product = visible.find((item) => item.id === id);
-    if (quantity <= 0) delete next[id];
-    else if (product?.quantity == null || quantity <= product.quantity) next[id] = quantity;
-    return next;
-  });
+  const adjust = (id: string, delta: number) => {
+    if (submitting.current) return;
+    setSubmitted(null);
+    setCart((current) => {
+      const next = { ...current }, quantity = (next[id] || 0) + delta;
+      const product = visible.find((item) => item.id === id);
+      if (quantity <= 0) delete next[id];
+      else if (quantity <= Math.min(product?.quantity ?? 9999, 9999)) next[id] = quantity;
+      return next;
+    });
+  };
   const shareCatalog = async () => {
     const data = { title: storeInfo.name || catalogName, text: `Mira el catálogo de ${storeInfo.name || catalogName}`, url: window.location.href };
     if (navigator.share) await navigator.share(data).catch(() => undefined);
     else await navigator.clipboard.writeText(window.location.href);
   };
-  const checkout = () => {
+  const checkout = async () => {
     const phone = normalizeWaNumber(storeInfo.whatsapp || "", storeInfo.whatsappCountryCode);
     if (!phone || !items.length) return;
+    if (ordersEnabled && catalogId) {
+      if (submitting.current) return;
+      setCheckoutError("");
+      const digits = customerPhone.replace(/[\s()+.-]/g, "");
+      if (!customerName.trim() || !/^[0-9]{7,15}$/.test(digits)) {
+        setCheckoutError("Escribe tu nombre y un número de celular válido.");
+        return;
+      }
+      const payload = { catalogId, source: orderSource, audienceId: audienceId || "", customerName: customerName.trim(), customerPhone: digits, customerAddress, notes: customerNotes, items: items.map(({ product, qty }) => ({ productId: product.id, quantity: qty })) };
+      const fingerprint = JSON.stringify(payload);
+      if (attempt.current?.fingerprint !== fingerprint) attempt.current = { fingerprint, id: crypto.randomUUID() };
+      submitting.current = true; setSavingOrder(true);
+      const popup = window.open("about:blank", "_blank");
+      if (popup) popup.opener = null;
+      const controller = new AbortController();
+      const timeout = setTimeout(() => controller.abort(), 20000);
+      try {
+        const response = await fetch("/api/orders", { method: "POST", signal: controller.signal, headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...payload, requestId: attempt.current.id }) });
+        const result = await response.json();
+        if (!response.ok) throw new Error(result.error || "No pudimos registrar el pedido.");
+        setSubmitted(result);
+        if (popup) popup.location.href = result.whatsappUrl;
+      } catch (error) {
+        popup?.close();
+        setCheckoutError(error instanceof Error && error.name !== "AbortError" ? error.message : "Revisa tu conexión e intenta de nuevo. Tu carrito se conserva.");
+      } finally { clearTimeout(timeout); submitting.current = false; setSavingOrder(false); }
+      return;
+    }
     const storeName = storeInfo.name?.trim() || catalogName;
     const productLines = items.map(({ product, qty }, index) =>
       `${index + 1}. *${product.name.replace(/\s+/g, " ").trim()}*` +
@@ -135,8 +174,20 @@ export function DigitalCatalog({ catalogName, storeInfo, products, audienceName 
     </section></div>}
 
     {cartOpen && <div className="fixed inset-0 z-50 flex justify-end bg-slate-950/45" onClick={() => setCartOpen(false)}><aside className="flex h-full w-full max-w-md flex-col bg-white shadow-2xl" onClick={(event) => event.stopPropagation()}><div className="flex items-center justify-between border-b border-slate-100 px-5 py-4"><div><h2 className="text-lg font-extrabold">Tu pedido</h2><p className="text-xs text-slate-500">{count} productos · {storeInfo.name || catalogName}</p></div><button onClick={() => setCartOpen(false)} aria-label="Cerrar carrito" className="rounded-lg p-2 hover:bg-slate-100"><X/></button></div>
-      <div className="flex-1 space-y-4 overflow-auto p-5">{items.map(({ product, qty }) => <div key={product.id} className="flex items-center gap-3"><div className="h-16 w-16 shrink-0 overflow-hidden rounded-xl bg-slate-100"><ProductThumb product={product} className="h-full w-full object-contain"/></div><div className="min-w-0 flex-1"><p className="truncate text-sm font-bold">{product.name}</p><p className="mt-1 text-xs text-slate-500">{formatCurrency(product.price * qty, currency)}</p></div><div className="flex items-center gap-2"><button onClick={() => adjust(product.id, -1)} aria-label="Quitar uno" className="rounded-full border p-1.5"><Minus className="h-3 w-3"/></button><span className="w-4 text-center text-sm font-bold">{qty}</span><button onClick={() => adjust(product.id, 1)} aria-label="Agregar uno" className="rounded-full border p-1.5"><Plus className="h-3 w-3"/></button></div></div>)}{!items.length && <p className="py-12 text-center text-slate-500">Tu carrito está vacío. Agrega productos para hacer un pedido.</p>}</div>
-      {items.length > 0 && <div className="space-y-3 border-t border-slate-100 p-5"><input value={customerName} onChange={(event) => setCustomerName(event.target.value)} placeholder="Tu nombre (opcional)" className="w-full rounded-xl border border-slate-200 px-3 py-3 text-sm outline-none focus:border-slate-400"/><input value={customerAddress} onChange={(event) => setCustomerAddress(event.target.value)} placeholder="Dirección o zona de entrega (opcional)" className="w-full rounded-xl border border-slate-200 px-3 py-3 text-sm outline-none focus:border-slate-400"/><textarea value={customerNotes} onChange={(event) => setCustomerNotes(event.target.value)} placeholder="Notas del pedido (opcional)" rows={2} className="w-full resize-none rounded-xl border border-slate-200 px-3 py-3 text-sm outline-none focus:border-slate-400"/>{showPrices && <div className="flex justify-between border-t border-slate-100 pt-3 text-lg font-black"><span>Total</span><span>{formatCurrency(total, currency)}</span></div>}<button onClick={checkout} className="w-full rounded-xl py-3.5 font-bold text-white" style={{ backgroundColor: primary }}>Enviar pedido por WhatsApp</button></div>}
+      <div className="flex-1 space-y-4 overflow-auto p-5">{items.map(({ product, qty }) => <div key={product.id} className="flex items-center gap-3"><div className="h-16 w-16 shrink-0 overflow-hidden rounded-xl bg-slate-100"><ProductThumb product={product} className="h-full w-full object-contain"/></div><div className="min-w-0 flex-1"><p className="truncate text-sm font-bold">{product.name}</p>{showPrices && <p className="mt-1 text-xs text-slate-500">{formatCurrency(product.price * qty, currency)}</p>}</div><div className="flex items-center gap-2"><button onClick={() => adjust(product.id, -1)} aria-label="Quitar uno" className="rounded-full border p-1.5"><Minus className="h-3 w-3"/></button><span className="w-4 text-center text-sm font-bold">{qty}</span><button onClick={() => adjust(product.id, 1)} aria-label="Agregar uno" className="rounded-full border p-1.5"><Plus className="h-3 w-3"/></button></div></div>)}{!items.length && <p className="py-12 text-center text-slate-500">Tu carrito está vacío. Agrega productos para hacer un pedido.</p>}</div>
+      {items.length > 0 && <div className="max-h-[75dvh] overflow-y-auto border-t border-slate-100 p-5">
+        {submitted ? <div role="status" className="space-y-3 rounded-xl bg-emerald-50 p-4 text-emerald-900"><h3 className="font-bold">Pedido registrado</h3><p className="break-all font-mono text-xs">{submitted.reference}</p><p className="text-sm">Tu pedido está pendiente de confirmación. Continúa en WhatsApp para acordar la disponibilidad y entrega con la tienda.</p><a href={submitted.whatsappUrl} target="_blank" rel="noopener noreferrer" className="block rounded-xl bg-emerald-600 px-4 py-3 text-center text-sm font-bold text-white">Continuar en WhatsApp</a><button type="button" onClick={() => { setCart({}); setSubmitted(null); attempt.current = null; setCartOpen(false); setCheckoutError(""); }} className="min-h-11 w-full text-sm font-bold">Hacer otro pedido</button></div> : <div className="space-y-3">
+          <label className="block text-xs font-semibold text-slate-500">Tu nombre{ordersEnabled ? " *" : " (opcional)"}<input autoComplete="name" maxLength={120} disabled={savingOrder} value={customerName} onChange={event => setCustomerName(event.target.value)} className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-3 text-base outline-none sm:text-sm focus:border-slate-400" /></label>
+          {ordersEnabled && <label className="block text-xs font-semibold text-slate-500">Tu celular *<input type="tel" autoComplete="tel-national" maxLength={25} disabled={savingOrder} value={customerPhone} onChange={event => setCustomerPhone(event.target.value)} placeholder={`Ej. ${getWaCountry(storeInfo.whatsappCountryCode).placeholder}`} className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-3 text-base outline-none sm:text-sm focus:border-slate-400" /></label>}
+          <label className="block text-xs font-semibold text-slate-500">Dirección o zona de entrega (opcional)<input autoComplete="street-address" maxLength={500} disabled={savingOrder} value={customerAddress} onChange={event => setCustomerAddress(event.target.value)} className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-3 text-base outline-none sm:text-sm focus:border-slate-400" /></label>
+          <label className="block text-xs font-semibold text-slate-500">Notas del pedido (opcional)<textarea maxLength={2000} disabled={savingOrder} value={customerNotes} onChange={event => setCustomerNotes(event.target.value)} rows={2} className="mt-1 w-full resize-none rounded-xl border border-slate-200 px-3 py-3 text-base outline-none sm:text-sm focus:border-slate-400" /></label>
+          {showPrices && <div className="flex justify-between border-t border-slate-100 pt-3 text-lg font-black"><span>Total</span><span>{formatCurrency(total, currency)}</span></div>}
+          {ordersEnabled && <p className="text-[11px] leading-4 text-slate-500">Al continuar, tu pedido y datos de contacto se guardarán para que la tienda pueda atenderte. La tienda confirmará disponibilidad y entrega.</p>}
+          {checkoutError && <p role="alert" className="rounded-lg bg-red-50 p-3 text-xs text-red-700">{checkoutError}</p>}
+          <button type="button" onClick={() => void checkout()} disabled={savingOrder || !normalizeWaNumber(storeInfo.whatsapp || "", storeInfo.whatsappCountryCode)} className="w-full rounded-xl py-3.5 font-bold text-white disabled:opacity-50" style={{ backgroundColor: primary }}>{savingOrder ? "Registrando pedido…" : ordersEnabled ? "Registrar y continuar en WhatsApp" : "Enviar pedido por WhatsApp"}</button>
+        </div>}
+      </div>}
+
     </aside></div>}
   </div>;
 }

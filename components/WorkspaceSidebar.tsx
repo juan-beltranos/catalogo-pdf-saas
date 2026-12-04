@@ -14,12 +14,14 @@ import {
   Sparkles,
   Store,
   ShieldCheck,
+  ShoppingBag,
   X,
   type LucideIcon,
 } from "lucide-react";
 import { TutorialVideoDialog } from "./TutorialVideoDialog";
 
 export type WorkspaceModule =
+  | "orders"
   | "catalogs"
   | "products"
   | "design"
@@ -59,6 +61,7 @@ export const WorkspaceSidebar: React.FC<WorkspaceSidebarProps> = ({
   const [tutorialOpen, setTutorialOpen] = React.useState(false);
   const allItems: NavigationItem[] = [
     { id: "catalogs", label: "Mis catálogos", description: "Negocios independientes", icon: FileStack },
+    { id: "orders", label: "Pedidos", description: "Por catálogo, PDF y digital", icon: ShoppingBag },
     { id: "products", label: "Productos", description: "Productos y categorías", icon: Package },
     { id: "design", label: "Diseño del PDF", description: "Plantilla y distribución", icon: LayoutTemplate },
     { id: "store", label: "Mi tienda", description: "Marca y datos de contacto", icon: Store },
@@ -66,7 +69,7 @@ export const WorkspaceSidebar: React.FC<WorkspaceSidebarProps> = ({
     { id: "plan", label: "Plan y suscripción", description: "Uso y beneficios", icon: CreditCard },
   ];
   if (adminEnabled) allItems.push({ id: "admin", label: "Administración", description: "Tiendas y versiones", icon: ShieldCheck });
-  const items = allItems.filter((item) => catalogsEnabled || item.id !== "catalogs");
+  const items = allItems.filter((item) => catalogsEnabled || (item.id !== "catalogs" && item.id !== "orders"));
   const activeItem = items.find((item) => item.id === activeModule) ?? items[0];
 
   const selectModule = (module: WorkspaceModule) => {
@@ -76,7 +79,7 @@ export const WorkspaceSidebar: React.FC<WorkspaceSidebarProps> = ({
 
   const navigation = (
     <>
-      <div className="border-b border-slate-200 px-4 py-4">
+      <div className="shrink-0 border-b border-slate-200 px-4 py-4">
         <div className="flex items-center gap-3">
           <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-blue-600 text-white">
             <Boxes className="h-5 w-5" />
@@ -87,7 +90,7 @@ export const WorkspaceSidebar: React.FC<WorkspaceSidebarProps> = ({
           </div>
         </div>
       </div>
-      <nav className="flex-1 space-y-1 p-3" aria-label="Módulos del catálogo">
+      <nav className="min-h-0 flex-1 space-y-1 overflow-y-auto p-3" aria-label="Módulos del catálogo">
         {items.map(({ id, label, description, icon: Icon, locked }) => {
           const active = id === activeModule;
           return (
@@ -113,7 +116,7 @@ export const WorkspaceSidebar: React.FC<WorkspaceSidebarProps> = ({
           );
         })}
       </nav>
-      <div className="border-t border-slate-200 p-4">
+      <div className="shrink-0 border-t border-slate-200 p-4">
         <button
           type="button"
           onClick={() => {

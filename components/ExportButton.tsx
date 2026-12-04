@@ -8,8 +8,10 @@ import { DEFAULT_WA_COUNTRY, normalizeWaNumber, WaCountryCode } from "@/helper/s
 import { CatalogCurrency, formatCurrency } from "@/constants";
 import { fetchCatalogAssetBlob } from "@/services/r2Storage";
 import { ChevronDown, Download, Settings2, Share2 } from "lucide-react";
+import { pdfOrderUrl } from "../lib/orders";
 
 interface ExportButtonProps {
+  orderCatalogPath?: string;
   targetRef: React.RefObject<HTMLDivElement | null>;
   fileName: string;
   products: Product[];
@@ -23,6 +25,7 @@ interface ExportButtonProps {
 }
 
 export const ExportButton: React.FC<ExportButtonProps> = ({
+  orderCatalogPath,
   targetRef,
   fileName,
   products,
@@ -2272,6 +2275,9 @@ export const ExportButton: React.FC<ExportButtonProps> = ({
             url = `https://wa.me/${businessWa}?text=${encodeWaText(msg)}`;
           }
 
+          if (orderCatalogPath && el.dataset.productId) {
+            url = pdfOrderUrl(window.location.origin, orderCatalogPath, el.dataset.productId);
+          }
           pushPageLink(el, url);
         });
 

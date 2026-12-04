@@ -20,6 +20,7 @@
     "test:integration": "node scripts/test-integration.mjs",
     "test:subscription": "node scripts/test-subscription-lifecycle.mjs",
     "test:catalogs": "node scripts/test-independent-catalogs.mjs",
+    "test:orders": "tsx scripts/test-orders.ts && tsx scripts/test-orders-api.ts",
     "test:entitlements": "tsx scripts/test-entitlements.mjs"
   },
   "dependencies": {

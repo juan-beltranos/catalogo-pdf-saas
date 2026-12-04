@@ -12,7 +12,7 @@ import type { Product, StoreInfo } from "../../../types";
 
 export const dynamic = "force-dynamic";
 
-type CatalogPageProps = { params: Promise<{ id: string }>; searchParams: Promise<{ publico?: string | string[] }> };
+type CatalogPageProps = { params: Promise<{ id: string }>; searchParams: Promise<{ publico?: string | string[]; origen?: string | string[]; producto?: string | string[] }> };
 
 const loadPublicCatalog = cache(async (identifier: string) => {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL?.trim();
@@ -24,13 +24,13 @@ const loadPublicCatalog = cache(async (identifier: string) => {
   const { data: catalog, error: catalogError } = await db.from("catalogs").select("id,name,business_id,template_id,settings,is_primary,public_slug,store_data")
     .eq(isCatalogId(identifier) ? "id" : "public_slug", identifier).eq("status", "active").maybeSingle();
   if (catalogError) throw catalogError;
-  if (!catalog) return { db, catalog: null, business: null };
+  if (!catalog) return { db, catalog: null, business: null, ordersEnabled: false };
   const { data: business, error } = await db.from("businesses").select("name,whatsapp,whatsapp_country_code,facebook,instagram,additional_info,color,template_id,logo_url,header_image_url,cover_image_url,settings,price_audiences,plan")
     .eq("id", catalog.business_id).maybeSingle();
   if (error) throw error;
   const store = catalog.is_primary ? business : catalog.store_data;
   if (store && !getEffectiveEntitlements(business?.plan).canUseAudiencePrices) store.price_audiences = [];
-  return { db, catalog, business: store };
+  return { db, catalog, business: store, ordersEnabled: business?.plan === "subscription" };
 });
 
 export async function generateMetadata({ params, searchParams }: CatalogPageProps): Promise<Metadata> {
@@ -50,7 +50,10 @@ export async function generateMetadata({ params, searchParams }: CatalogPageProp
 
 export default async function DigitalCatalogPage({ params, searchParams }: CatalogPageProps) {
   const { id } = await params;
-  const publicParam = (await searchParams).publico;
+  const queryParams = await searchParams;
+  const publicParam = queryParams.publico;
+  const orderSource = queryParams.origen === "pdf" ? "pdf" : "digital";
+  const initialProductId = typeof queryParams.producto === "string" ? queryParams.producto : undefined;
   const audienceId = Array.isArray(publicParam) ? publicParam[0] : publicParam;
   let data: Awaited<ReturnType<typeof loadPublicCatalog>>;
   try { data = await loadPublicCatalog(id); }
@@ -61,7 +64,12 @@ export default async function DigitalCatalogPage({ params, searchParams }: Catal
   if (!data) return <CatalogMessage title="Catálogo no disponible" detail="Falta configurar la conexión de Supabase en el servidor." />;
   const { db, catalog, business } = data;
   if (!catalog || !business) notFound();
-  if (catalog.public_slug && id !== catalog.public_slug) redirect(publicCatalogPath(catalog.public_slug, audienceId));
+  if (catalog.public_slug && id !== catalog.public_slug) {
+    const destination = new URL(publicCatalogPath(catalog.public_slug, audienceId), "https://catalog.local");
+    if (orderSource === "pdf") destination.searchParams.set("origen", "pdf");
+    if (initialProductId) destination.searchParams.set("producto", initialProductId);
+    redirect(destination.pathname + destination.search);
+  }
   let links: Awaited<ReturnType<typeof loadCatalogRows>>;
   try { links = await loadCatalogRows(db, catalog.id); }
   catch (error) {
@@ -87,7 +95,7 @@ export default async function DigitalCatalogPage({ params, searchParams }: Catal
       category: row.category || "", categories: row.categories,  image: row.image_url || "", order: Number(row.sort_order) || 0, featured: row.featured,
       hidden: link.hidden_override ?? row.hidden, quantity: row.quantity == null ? undefined : Number(row.quantity) }];
   }).sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
-  return <DigitalCatalog catalogName={catalog.name} storeInfo={storeInfo} products={publicProducts(products, audience?.id)} audienceName={audience?.name} />;
+  return <DigitalCatalog key={`${catalog.id}:${audience?.id || ""}:${initialProductId || ""}:${orderSource}`} catalogName={catalog.name} storeInfo={storeInfo} products={publicProducts(products, audience?.id)} audienceName={audience?.name} catalogId={catalog.id} audienceId={audience?.id} ordersEnabled={data.ordersEnabled} orderSource={orderSource} initialProductId={initialProductId} />;
 }
 
 function CatalogMessage({ title, detail }: { title: string; detail: string }) {
