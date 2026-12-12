@@ -91,6 +91,7 @@ export default async function DigitalCatalogPage({ params, searchParams }: Catal
     if (link.hidden_override ?? row.hidden) return [];
     return [{ id: row.id, name: row.name, sku: row.sku || "", price: link.price_override == null ? (catalog.settings?.audience === "wholesale" ? Number(row.wholesale_price ?? row.price) : Number(row.price)) : Number(link.price_override),
       audiencePrices: row.audience_prices || {},
+      audienceOriginalPrices: row.audience_original_prices || {},
       originalPrice: row.original_price == null ? undefined : Number(row.original_price), description: link.description_override ?? row.description ?? "",
       category: row.category || "", categories: row.categories,  image: row.image_url || "", order: Number(row.sort_order) || 0, featured: row.featured,
       hidden: link.hidden_override ?? row.hidden, quantity: row.quantity == null ? undefined : Number(row.quantity) }];

@@ -5,6 +5,7 @@ export interface PriceAudience { id: string; name: string; }
 
 export interface Product {
   audiencePrices?: Record<string, number>;
+  audienceOriginalPrices?: Record<string, number>;
   id: string;
   name: string;
   price: number;

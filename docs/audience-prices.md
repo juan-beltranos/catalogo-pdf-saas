@@ -6,6 +6,18 @@ En el formulario de creación o edición de un producto, abre **Precios por púb
 
 El formulario muestra un campo por público. Un valor vacío usa el precio general; cero es un precio personalizado válido. Vaciar un campo y guardar elimina ese precio. Los precios pertenecen al producto del catálogo seleccionado. En Suscripción, cada catálogo tiene productos y públicos independientes; editar o eliminar un público no altera los catálogos hermanos.
 
+## Descuentos por público
+
+Aplica también `supabase/migrations/20261212120000_audience_discounts.sql` antes de desplegar esta versión. Agrega `audience_original_prices` sin modificar valores existentes; no se ha aplicado al servidor remoto.
+
+Business y Suscripción permiten definir un precio de venta y un precio anterior por público. El precio anterior debe superar el precio de venta para mostrar una rebaja. Con precio de venta personalizado y sin precio anterior no se muestra descuento. Sin personalizaciones se mantienen el precio y el descuento generales. Se puede personalizar únicamente el precio anterior y conservar el precio de venta general.
+
+El selector de público también actualiza las tarjetas y la búsqueda por precio del editor. Al editar se conservan los campos generales y aparecen los precios y descuentos de cada público con sus etiquetas. Nombre, SKU, descripción, fotos, categorías, cantidad y visibilidad siguen compartidos.
+
+PDF y catálogo digital reciben los mismos valores resueltos. El servidor público no entrega los mapas privados de precios y descuentos de otros públicos. Duplicar un catálogo conserva sus descuentos independientes; eliminar un público borra también sus precios anteriores. Los otros planes conservan su comportamiento y no pueden guardar descuentos por público.
+
+Los descuentos por público se editan en el formulario del producto; las columnas Excel existentes siguen importando y exportando precios de venta.
+
 ## PDF y catálogo digital
 
 El selector **Público del PDF y enlace digital** controla la vista previa, el PDF y los botones para abrir o copiar el catálogo digital. El PDF incluye el público en el nombre del archivo y permite filtrar también por categoría.

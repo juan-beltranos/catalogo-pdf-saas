@@ -41,6 +41,7 @@ const storeToBusiness = (store: StoreInfo) => ({
 
 const rowToProduct = (row: any): Product => ({ id: row.id, name: row.name, sku: row.sku || "", price: Number(row.price),
   audiencePrices: row.audience_prices || {},
+  audienceOriginalPrices: row.audience_original_prices || {},
   wholesalePrice: row.wholesale_price == null ? undefined : Number(row.wholesale_price),
   originalPrice: row.original_price == null ? undefined : Number(row.original_price), description: row.description || "",
   ...categoryFields(getProductCategories(row)), image: row.image_url || "", imageId: row.image_key || "", order: row.sort_order,
@@ -48,6 +49,7 @@ const rowToProduct = (row: any): Product => ({ id: row.id, name: row.name, sku: 
 
 const productToRow = (p: Product, businessId: string) => ({ id: p.id, business_id: businessId, name: p.name,
   audience_prices: p.audiencePrices || {},
+  audience_original_prices: p.audienceOriginalPrices || {},
   sku: p.sku || "", price: p.price, wholesale_price: p.wholesalePrice ?? null, original_price: p.originalPrice ?? null, description: p.description || "",
   ...categoryFields(getProductCategories(p)), image_url: p.image || null, image_key: p.imageId || null, sort_order: p.order ?? 0,
   featured: !!p.featured, hidden: !!p.hidden, quantity: p.quantity ?? null });
@@ -299,7 +301,7 @@ export const useCatalog = (user: User) => {
     if (plan.products !== null && products.length >= plan.products) { setError(`El plan ${plan.name} admite hasta ${plan.products} productos.`); return false; }
     if (plan.categories !== null && categoryCount([...libraryProducts, input]) > plan.categories) { setError(`El plan ${plan.name} admite hasta ${plan.categories} categorías.`); return false; }
     if (input.image && plan.images !== null && products.filter((p) => !!p.image).length >= plan.images) { setError(`El plan ${plan.name} admite hasta ${plan.images} productos con imagen.`); return false; }
-    const product = { ...input, audiencePrices: entitlements.canUseAudiencePrices ? input.audiencePrices : {}, ...categoryFields(getProductCategories(input)), id: isUuid(input.id) ? input.id : crypto.randomUUID() };
+    const product = { ...input, audiencePrices: entitlements.canUseAudiencePrices ? input.audiencePrices : {}, audienceOriginalPrices: entitlements.canUseAudiencePrices ? input.audienceOriginalPrices : {}, ...categoryFields(getProductCategories(input)), id: isUuid(input.id) ? input.id : crypto.randomUUID() };
     setProducts((previous) => [product, ...previous]);
     setLibraryProducts((previous) => [product, ...previous]);
     const row = { ...productToRow(product, businessId), catalog_id: activeCatalogId };
@@ -329,7 +331,7 @@ export const useCatalog = (user: User) => {
     if (isActiveCatalogReadOnly) { setError("Este catálogo está disponible en modo lectura."); return false; }
     const current = products.find((p) => p.id === id);
     if (!current) return false;
-    if (!entitlements.canUseAudiencePrices) updates = { ...updates, audiencePrices: current.audiencePrices };
+    if (!entitlements.canUseAudiencePrices) updates = { ...updates, audiencePrices: current.audiencePrices, audienceOriginalPrices: current.audienceOriginalPrices };
     const next = { ...current, ...updates, ...categoryFields(getProductCategories(updates.categories !== undefined ? updates : updates.category !== undefined ? { category: updates.category } : current)) };
     if (plan.categories !== null && categoryCount([...libraryProducts.filter((p) => p.id !== id), next]) > plan.categories) { setError(`El plan ${plan.name} admite hasta ${plan.categories} categorías.`); return false; }
     if (next.image && plan.images !== null && products.filter((p) => p.id !== id && !!p.image).length >= plan.images) { setError(`El plan ${plan.name} admite hasta ${plan.images} productos con imagen.`); return false; }
@@ -397,7 +399,7 @@ export const useCatalog = (user: User) => {
     if (failure) { setError(failure.message); return false; }
     setStoreInfo(current => ({ ...current, priceAudiences: data }));
     if (remove) {
-      const clean = (items: Product[]) => items.map(product => { const prices = { ...product.audiencePrices }; delete prices[audience.id]; return { ...product, audiencePrices: prices }; });
+      const clean = (items: Product[]) => items.map(product => { const prices = { ...product.audiencePrices }; delete prices[audience.id]; const originals = { ...product.audienceOriginalPrices }; delete originals[audience.id]; return { ...product, audiencePrices: prices, audienceOriginalPrices: originals }; });
       setProducts(clean); setLibraryProducts(clean);
     }
     setError(null); return true;

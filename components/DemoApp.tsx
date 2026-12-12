@@ -45,7 +45,7 @@ export function DemoApp() {
       : [...(info.priceAudiences || []).filter(a => a.id !== audience.id), audience] }));
     if (remove) setProducts(items => items.map(product => {
       const prices = { ...product.audiencePrices }; delete prices[audience.id];
-      return { ...product, audiencePrices: prices };
+      const originals = { ...product.audienceOriginalPrices }; delete originals[audience.id]; return { ...product, audiencePrices: prices, audienceOriginalPrices: originals };
     }));
     return true;
   };
@@ -108,7 +108,7 @@ export function DemoApp() {
               <p className="hidden px-3 pt-2 text-xs text-slate-500 lg:block">Funciones Premium · hasta {DEMO_PRODUCT_LIMIT} productos.</p>
             </nav>
             <section className="min-w-0 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:p-6">
-              {activeModule === "products" && <ProductManager audiences={audiences} onSaveAudience={saveAudience} products={products} allProductCount={products.length} plan={plan} currency={currency} localOnly onAdd={(product) => { setProducts((items) => [product, ...items]); }} onRemove={(id) => { setProducts((items) => items.filter((item) => item.id !== id)); }} onRemoveAll={() => { setProducts([]); }} onUpdate={(id, updates) => { setProducts((items) => items.map((item) => item.id === id ? { ...item, ...updates } : item)); }} />}
+              {activeModule === "products" && <ProductManager selectedAudienceId={audienceId} audiences={audiences} onSaveAudience={saveAudience} products={products} allProductCount={products.length} plan={plan} currency={currency} localOnly onAdd={(product) => { setProducts((items) => [product, ...items]); }} onRemove={(id) => { setProducts((items) => items.filter((item) => item.id !== id)); }} onRemoveAll={() => { setProducts([]); }} onUpdate={(id, updates) => { setProducts((items) => items.map((item) => item.id === id ? { ...item, ...updates } : item)); }} />}
               {activeModule === "design" && <><h2 className="mb-5 text-xl font-bold">Diseño del PDF</h2><TemplateSelector selectedId={storeInfo.templateId} storeInfo={storeInfo} products={products} onSelect={(templateId: TemplateId) => setStoreInfo((info) => ({ ...info, templateId }))} pdfProductsPerPage={storeInfo.pdfProductsPerPage ?? 4} onPdfProductsPerPageChange={(count) => setStoreInfo((info) => ({ ...info, pdfProductsPerPage: count }))} advancedLayouts/></>}
               {activeModule === "store" && <><h2 className="mb-5 text-xl font-bold">Mi tienda</h2><StoreForm storeInfo={storeInfo} onUpdate={(updates) => setStoreInfo((info) => ({ ...info, ...updates }))} canCustomize localOnly/></>}
             </section>

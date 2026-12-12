@@ -57,13 +57,20 @@ try {
   assert.equal((await query("select * from catalog_products where catalog_id=$1", [primary.id])).length, 1);
   await assert.rejects(db.query("insert into catalog_products(catalog_id,product_id) values ($1,$2)", [primary.id, independentProduct]), /otro catálogo/);
   await assert.rejects(db.query("update products set catalog_id=$1 where id=$2", [primary.id, independentProduct]), /mover/);
+  await db.query("update products set audience_original_prices=$1 where id=$2", [{ [audience]: 80 }, independentProduct]);
+  await assert.rejects(db.query("update products set audience_original_prices=$1 where id=$2", [{ [audience]: -1 }, independentProduct]), /negativo/);
+  await assert.rejects(db.query("update products set audience_original_prices=$1 where id=$2", [{ [audience]: "90" }, independentProduct]), /numérico/);
+  await assert.rejects(db.query("update products set audience_original_prices=$1 where id=$2", [{ "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb": 90 }, independentProduct]), /catálogo/);
   const copy = (await query("select (duplicate_catalog($1,'Copy')).id", [second]))[0].id;
   const copied = (await query("select * from products where catalog_id=$1", [copy]))[0];
   assert.notEqual(copied.id, independentProduct);
+  assert.deepEqual(copied.audience_original_prices, { [audience]: 80 });
   await db.query("update products set name='Edited copy',price=80 where id=$1", [copied.id]);
   assert.equal((await query("select name from products where id=$1", [independentProduct]))[0].name, "Second");
   await db.query("select save_catalog_price_audience($1,$2,'',true)", [copy, audience]);
   assert.deepEqual((await query("select audience_prices from products where id=$1", [independentProduct]))[0].audience_prices, { [audience]: 40 });
+  assert.deepEqual((await query("select audience_original_prices from products where id=$1", [copied.id]))[0].audience_original_prices, {});
+  assert.deepEqual((await query("select audience_original_prices from products where id=$1", [independentProduct]))[0].audience_original_prices, { [audience]: 80 });
   await db.query("delete from catalogs where id=$1", [copy]);
   assert.equal((await query("select * from products where id=$1", [copied.id])).length, 0);
   await db.exec(`set test.uid='${other}';`);
@@ -86,6 +93,7 @@ try {
     await assert.rejects(db.query("update products set audience_prices=$1 where id=$2", [{ [audience]: 2 }, product]), /Suscripción/);
     await assert.rejects(db.query("update products set name='Forbidden' where id=$1", [independentProduct]), /lectura/);
     await assert.rejects(db.query("delete from products where id=$1", [independentProduct]), /lectura/);
+    await assert.rejects(db.query("update products set audience_original_prices=$1 where id=$2", [{ [audience]: 120 }, product]), /Business/);
     await db.query("update products set name=$1 where id=$2", [plan + ' compatible', product]);
     assert.equal((await query("select name from products where id=$1", [product]))[0].name, plan + ' compatible');
     if (plan !== 'premium') {
@@ -118,11 +126,14 @@ try {
   await db.query("delete from products where catalog_id=$1 and id<>$2", [primary.id, product]);
   const businessProduct = (await query("select * from products where id=$1", [product]))[0];
   assert.deepEqual(businessProduct.audience_prices, { [audience]: 0 });
+  await db.query("update products set audience_original_prices=$1 where id=$2", [{ [audience]: 150 }, product]);
+  assert.deepEqual((await query("select audience_original_prices from products where id=$1", [product]))[0].audience_original_prices, { [audience]: 150 });
   assert.equal(businessProduct.featured, true);
   assert.equal(businessProduct.hidden, true);
   await db.query("select save_catalog_price_audience($1,$2,'Business renamed')", [primary.id, audience]);
   assert.deepEqual((await query("select audience_prices from products where id=$1", [product]))[0].audience_prices, { [audience]: 0 });
   await db.query("select save_catalog_price_audience($1,$2,'',true)", [primary.id, audience]);
+  assert.deepEqual((await query("select audience_original_prices from products where id=$1", [product]))[0].audience_original_prices, {});
   assert.deepEqual((await query("select audience_prices from products where id=$1", [product]))[0].audience_prices, {});
   await db.exec(`set test.uid='${other}';`);
   await assert.rejects(db.query("select save_catalog_price_audience($1,$2,'Stolen Business')", [primary.id, audience]), /Business o Suscripción/);

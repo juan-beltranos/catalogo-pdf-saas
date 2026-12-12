@@ -22,8 +22,13 @@ export function parseAudiencePrice(value: unknown): number {
  return Number.isFinite(amount) && amount >= 0 ? amount : NaN;
 }
 export function audienceProduct(product: Product, audienceId: string): Product {
- const price = product.audiencePrices?.[audienceId];
- return audienceId && typeof price === "number" && Number.isFinite(price) && price >= 0 ? { ...product, price, originalPrice: undefined } : product;
+ if (!audienceId) return product;
+ const customPrice = product.audiencePrices?.[audienceId];
+ const hasPrice = typeof customPrice === "number" && Number.isFinite(customPrice) && customPrice >= 0;
+ const price = hasPrice ? customPrice : product.price;
+ const customOriginal = product.audienceOriginalPrices?.[audienceId];
+ const originalPrice = customOriginal === undefined ? (hasPrice ? undefined : product.originalPrice) : customOriginal;
+ return { ...product, price, originalPrice: typeof originalPrice === "number" && Number.isFinite(originalPrice) && originalPrice > price ? originalPrice : undefined };
 }
 export function readAudiencePrices(row: Record<string, unknown>, audiences: PriceAudience[], parse: (value: unknown) => number) {
  const prices: Record<string, number> = {};

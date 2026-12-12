@@ -1,7 +1,7 @@
 import { getProductCategories, categoryFields, categoryCount, hasCategory } from "../helper/productCategories";
 import React, { useEffect, useMemo, useState } from "react";
 import { PriceAudienceManager } from "./PriceAudienceManager";
-import { audienceColumn, readAudiencePrices, parseAudiencePrice } from "../helper/audiencePrices";
+import { audienceColumn, audienceProduct, readAudiencePrices, parseAudiencePrice } from "../helper/audiencePrices";
 import { Product, PriceAudience } from "../types";
 import {
   Plus,
@@ -48,6 +48,7 @@ import { PlanLimits } from "../lib/plans";
 interface ProductManagerProps {
   products: Product[];
   audiences?: PriceAudience[];
+  selectedAudienceId?: string;
   onSaveAudience?: (audience: PriceAudience, remove?: boolean) => Promise<boolean>;
   allProductCount?: number;
   plan: PlanLimits;
@@ -247,6 +248,7 @@ export const ProductManager: React.FC<ProductManagerProps> = ({
   products,
   allProductCount = products.length,
   audiences = [],
+  selectedAudienceId = "",
   onSaveAudience,
   plan,
   currency = 'COP',
@@ -267,6 +269,7 @@ export const ProductManager: React.FC<ProductManagerProps> = ({
     sku: "",
     price: "",
     audiencePrices: {} as Record<string, string>,
+    audienceOriginalPrices: {} as Record<string, string>,
     originalPrice: "",
     description: "",
     quantity: "",
@@ -391,6 +394,8 @@ export const ProductManager: React.FC<ProductManagerProps> = ({
     setCurrentPage(1);
   };
 
+  const displayProducts = useMemo(() => products.map(product => audienceProduct(product, selectedAudienceId)), [products, selectedAudienceId]);
+
   const filteredProducts = useMemo(() => {
     const query = searchTerm
       .trim()
@@ -399,7 +404,7 @@ export const ProductManager: React.FC<ProductManagerProps> = ({
       .replace(/[\u0300-\u036f]/g, "");
 
     if (query) {
-      return products.filter((p) => {
+      return displayProducts.filter((p) => {
         const name = (p.name || "")
           .toLowerCase()
           .normalize("NFD")
@@ -433,10 +438,10 @@ export const ProductManager: React.FC<ProductManagerProps> = ({
       });
     }
 
-    if (categoryFilter === "__ALL__") return products;
+    if (categoryFilter === "__ALL__") return displayProducts;
 
-    return products.filter((p) => hasCategory(p, categoryFilter));
-  }, [products, categoryFilter, searchTerm]);
+    return displayProducts.filter((p) => hasCategory(p, categoryFilter));
+  }, [displayProducts, categoryFilter, searchTerm]);
 
   const orderedProducts = useMemo(() => {
     const arr = [...filteredProducts];
@@ -516,7 +521,8 @@ export const ProductManager: React.FC<ProductManagerProps> = ({
       name: "",
       sku: "",
       price: "",
-        audiencePrices: {} as Record<string, string>,
+      audiencePrices: {} as Record<string, string>,
+      audienceOriginalPrices: {} as Record<string, string>,
       originalPrice: "",
       quantity: "",
       description: "",
@@ -535,8 +541,10 @@ export const ProductManager: React.FC<ProductManagerProps> = ({
     setImagePreview("");
   };
 
-  const handleOpenEdit = async (product: Product) => {
+  const handleOpenEdit = async (displayProduct: Product) => {
+    const product = products.find(item => item.id === displayProduct.id) || displayProduct;
     setFormData({
+      audienceOriginalPrices: Object.fromEntries(Object.entries(product.audienceOriginalPrices || {}).map(([id, price]) => [id, String(price)])),
       audiencePrices: Object.fromEntries(Object.entries(product.audiencePrices || {}).map(([id, price]) => [id, String(price)])),
       name: product.name,
       sku: ((product as any).sku || "").toString(),
@@ -659,7 +667,18 @@ export const ProductManager: React.FC<ProductManagerProps> = ({
       if (!Number.isFinite(amount) || amount < 0) { window.alert(`Precio inválido para ${audience.name}.`); return; }
       audiencePrices[audience.id] = amount;
     }
+    const audienceOriginalPrices: Record<string, number> = {};
+    for (const audience of audiences) {
+      const raw = formData.audienceOriginalPrices[audience.id];
+      if (raw == null || raw.trim() === "") continue;
+      const amount = Number(raw);
+      if (!Number.isFinite(amount) || amount < 0 || amount <= (audiencePrices[audience.id] ?? price)) {
+        window.alert('El precio anterior de ' + audience.name + ' debe ser mayor que su precio de venta.'); return;
+      }
+      audienceOriginalPrices[audience.id] = amount;
+    }
     const productData = {
+      audienceOriginalPrices,
       audiencePrices,
       name: formData.name,
       sku: formData.sku.trim(),
@@ -692,6 +711,7 @@ export const ProductManager: React.FC<ProductManagerProps> = ({
         sku: productData.sku || "",
         price: productData.price as number,
         audiencePrices: productData.audiencePrices,
+        audienceOriginalPrices: productData.audienceOriginalPrices,
         originalPrice: productData.originalPrice as number | undefined,
         quantity: productData.quantity,
         description: productData.description as string,
@@ -2179,7 +2199,7 @@ export const ProductManager: React.FC<ProductManagerProps> = ({
                 </div>
 
                 <div className="space-y-2">
-                  <label className="block text-sm font-semibold text-slate-700" htmlFor="retail-price">Precio de venta <span className="font-normal text-slate-400">· clientes</span></label>
+                  <label className="block text-sm font-semibold text-slate-700" htmlFor="retail-price">Precio de venta <span className="font-normal text-slate-400">· general</span></label>
                   <div className="relative">
                     <span className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-400">$</span>
                     <input id="retail-price" type="number" min={0} step="0.01" placeholder="Precio de venta" value={formData.price} onChange={(e) => setFormData((prev) => ({ ...prev, price: e.target.value }))} className="w-full rounded-xl border border-slate-200 py-2 pl-8 pr-4 outline-none focus:ring-2 focus:ring-blue-500" />
@@ -2187,9 +2207,21 @@ export const ProductManager: React.FC<ProductManagerProps> = ({
                 </div>
 
                 {(onSaveAudience || audiences.length > 0) && <div className="space-y-3 rounded-xl border border-blue-100 bg-blue-50/30 p-4 md:col-span-2">
-                  <h3 className="text-sm font-semibold text-slate-800">Precios por público</h3>
-                  <p className="text-xs text-slate-500">Deja vacío para usar el precio general. Borra el valor para quitar un precio personalizado.</p>
-                  {audiences.map(a => <div key={a.id} className="flex flex-wrap items-center gap-2"><label htmlFor={'audience-' + a.id} className="min-w-0 flex-1 text-sm">{a.name}</label><input id={'audience-' + a.id} type="number" min={0} step="0.01" placeholder="Precio general" value={formData.audiencePrices[a.id] ?? ""} onChange={e => setFormData(prev => ({ ...prev, audiencePrices: { ...prev.audiencePrices, [a.id]: e.target.value } }))} className="w-40 rounded-xl border px-3 py-2 text-sm" /></div>)}
+                  <h3 className="text-sm font-semibold text-slate-800">Precios y descuentos por público</h3>
+                  <p className="text-xs text-slate-500">Deja el precio de venta vacío para usar el general. Con precio personalizado, agrega un precio anterior mayor para mostrar el descuento; sin él, no hay descuento. Sin personalizaciones se usan los valores generales.</p>
+                  {audiences.map(a => {
+                    const sale = formData.audiencePrices[a.id] === "" || formData.audiencePrices[a.id] == null ? Number(formData.price) : Number(formData.audiencePrices[a.id]);
+                    const previous = formData.audienceOriginalPrices[a.id];
+                    const discount = previous ? getDiscountPercent(sale, Number(previous)) : null;
+                    return <div key={a.id} className="space-y-2 rounded-xl border border-blue-100 bg-white p-3">
+                      <p className="text-sm font-semibold">{a.name}{selectedAudienceId === a.id ? " · Seleccionado" : ""}</p>
+                      <div className="grid gap-3 sm:grid-cols-2">
+                        <label className="text-xs text-slate-600" htmlFor={'audience-' + a.id}>Precio de venta<input id={'audience-' + a.id} type="number" min={0} step="0.01" placeholder="Precio general" value={formData.audiencePrices[a.id] ?? ""} onChange={e => setFormData(prev => ({ ...prev, audiencePrices: { ...prev.audiencePrices, [a.id]: e.target.value } }))} className="mt-1 w-full rounded-xl border px-3 py-2 text-sm" /></label>
+                        <label className="text-xs text-slate-600" htmlFor={'audience-original-' + a.id}>Precio anterior (opcional)<input id={'audience-original-' + a.id} type="number" min={0} step="0.01" placeholder="Sin descuento personalizado" value={previous ?? ""} onChange={e => setFormData(prev => ({ ...prev, audienceOriginalPrices: { ...prev.audienceOriginalPrices, [a.id]: e.target.value } }))} className="mt-1 w-full rounded-xl border px-3 py-2 text-sm" /></label>
+                      </div>
+                      {discount !== null && <p className="text-xs text-emerald-700">{formatCurrency(sale, currency)} · Descuento {discount}%</p>}
+                    </div>;
+                  })}
                   {onSaveAudience && <PriceAudienceManager audiences={audiences} onSave={onSaveAudience} />}
                 </div>}
 
